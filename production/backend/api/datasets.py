@@ -298,3 +298,38 @@ def remove_dnc(phone):
         return "", 204
     finally:
         conn.close()
+
+
+DNC_PER = 50
+
+
+@bp.get("/dnc")
+@require_auth()
+def list_dnc():
+    """The global do-not-call list, newest first (any signed-in user). ?q= phone or reason, ?source=, ?page=."""
+    q = (request.args.get("q") or "").strip()
+    source = request.args.get("source") or ""
+    page = max(1, request.args.get("page", 1, type=int))
+    where, params = [], []
+    if q:
+        where.append("(d.phone ILIKE %s OR d.reason ILIKE %s)")
+        params += [f"%{q}%", f"%{q}%"]
+    if source:
+        where.append("d.source = %s")
+        params.append(source)
+    sql_where = f"WHERE {' AND '.join(where)}" if where else ""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT count(*) AS n FROM dnc_phone d {sql_where}", params)
+            total = cur.fetchone()["n"]
+            cur.execute(f"SELECT d.phone, d.reason, d.source, d.created_at, u.email AS created_by "
+                        f"FROM dnc_phone d LEFT JOIN \"user\" u ON u.id = d.created_by_id {sql_where} "
+                        f"ORDER BY d.created_at DESC, d.phone LIMIT %s OFFSET %s",
+                        [*params, DNC_PER, (page - 1) * DNC_PER])
+            items = cur.fetchall()
+            cur.execute("SELECT source, count(*) AS n FROM dnc_phone GROUP BY source ORDER BY source")
+            sources = cur.fetchall()
+        return jsonify({"items": items, "total": total, "sources": sources, "per": DNC_PER})
+    finally:
+        conn.close()

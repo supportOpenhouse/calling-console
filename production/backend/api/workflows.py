@@ -266,6 +266,8 @@ def get_workflow(id):
             dataset = cur.fetchone()
             cur.execute("SELECT * FROM workflow WHERE parent_id = %s ORDER BY step_order, created_at", (id,))
             children = cur.fetchall()
+            cur.execute("SELECT id, name FROM workflow WHERE id = %s", (wf["parent_id"],))
+            parent = cur.fetchone()
             cur.execute(
                 "SELECT c.*, count(l.*) FILTER (WHERE l.attempts > 0)::int AS dialed, "
                 "count(l.*) FILTER (WHERE l.status = 'CONNECTED')::int AS connected, count(l.*)::int AS leads "
@@ -276,7 +278,7 @@ def get_workflow(id):
                  "connected": sum(r["connected"] for r in runs)}
         return jsonify({"workflow": wf, "use_case": use_case, "agent": agent,
                         "dataset": public_dataset(dataset) if dataset else None,
-                        "children": children, "runs": runs, "stats": stats})
+                        "parent": parent, "children": children, "runs": runs, "stats": stats})
     finally:
         conn.close()
 

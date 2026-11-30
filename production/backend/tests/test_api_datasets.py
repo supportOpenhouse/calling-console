@@ -169,6 +169,20 @@ def test_dnc_toggle_global(client, conn):
     assert _one(conn, "select count(*) n from audit_log where action='dnc.remove'")["n"] == 1
 
 
+def test_dnc_list(client, conn):
+    u, h = _hdr(conn)
+    client.put("/api/dnc/9810043058", headers=h, json={"reason": "asked"})
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO dnc_phone (phone, reason, source) VALUES ('+919810000009', 'result rule of workflow W', 'rule')")
+    conn.commit()
+    d = client.get("/api/dnc", headers=h).get_json()
+    assert d["total"] == 2 and {s["source"]: s["n"] for s in d["sources"]} == {"manual": 1, "rule": 1}
+    assert d["items"][0]["phone"] == "+919810000009" and d["items"][1]["created_by"] == u["email"]
+    assert [x["phone"] for x in client.get("/api/dnc?source=manual", headers=h).get_json()["items"]] == [PHONE]
+    assert client.get("/api/dnc?q=workflow", headers=h).get_json()["total"] == 1
+    assert client.get("/api/dnc?page=2", headers=h).get_json()["items"] == []
+
+
 def test_dnc_names_live_batches_still_holding_the_phone(client, conn):
     u, h = _hdr(conn)
     camp = make_campaign(conn, agent=make_agent(conn))

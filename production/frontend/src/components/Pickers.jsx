@@ -1,12 +1,13 @@
 // Pickers that replace free typing where a wrong value silently breaks something.
+import { useEffect, useRef } from 'react';
 
 // Chosen tags as removable chips + a dropdown of the agent's tags (count = calls that returned it). `blocked` are
 // tags taken elsewhere (another bucket): not offered. "Other tag…" covers a tag no call has returned yet.
-export function TagPicker({ options, value, onChange, blocked = [], placeholder = '+ add tag' }) {
+export function TagPicker({ options, value, onChange, blocked = [], placeholder = '+ add tags' }) {
   const chosen = value ?? [];
-  const free = options.filter((o) => !chosen.includes(o.tag) && !blocked.includes(o.tag));
-  function add(t) {
-    const tag = t.trim().toLowerCase();
+  const free = options.filter((o) => !blocked.includes(o.tag) || chosen.includes(o.tag));
+  function addOther() {
+    const tag = (window.prompt('Tag (exactly as the agent returns it)') || '').trim().toLowerCase();
     if (!tag || chosen.includes(tag)) return;
     if (blocked.includes(tag)) { window.alert(`"${tag}" is already used in another list.`); return; }
     onChange([...chosen, tag]);
@@ -20,15 +21,35 @@ export function TagPicker({ options, value, onChange, blocked = [], placeholder 
             onClick={() => onChange(chosen.filter((x) => x !== t))}>×</button>
         </span>
       ))}
-      <select style={{ width: 'auto' }} value="" onChange={(e) => {
-        const v = e.target.value;
-        if (v === '__other') { const t = window.prompt('Tag (exactly as the agent returns it)'); if (t) add(t); } else if (v) add(v);
-      }}>
-        <option value="">{placeholder}</option>
-        {free.map((o) => <option key={o.tag} value={o.tag}>{o.tag}{o.n ? ` · ${o.n} calls` : ''}</option>)}
-        <option value="__other">Other tag…</option>
-      </select>
+      <MultiSelect placeholder={placeholder} value={chosen} onChange={onChange}
+        options={free.map((o) => [o.tag, `${o.tag}${o.n ? ` · ${o.n} calls` : ''}`])}
+        footer={<button type="button" className="btn-ghost" onClick={addOther}>Other tag…</button>} />
     </div>
+  );
+}
+
+// Dropdown of checkboxes: tick several in one go. options = [[value, label]].
+export function MultiSelect({ options, value, onChange, placeholder, footer }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) ref.current.open = false; };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+  const chosen = value ?? [];
+  return (
+    <details ref={ref} className="multi-select">
+      <summary>{placeholder}</summary>
+      <div className="multi-select-menu">
+        {options.map(([v, l]) => (
+          <label key={v}>
+            <input type="checkbox" checked={chosen.includes(v)}
+              onChange={() => onChange(chosen.includes(v) ? chosen.filter((x) => x !== v) : [...chosen, v])} /> {l}
+          </label>
+        ))}
+        {footer}
+      </div>
+    </details>
   );
 }
 

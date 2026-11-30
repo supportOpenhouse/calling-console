@@ -26,6 +26,7 @@ import Agents from './pages/Agents.jsx';
 import AgentDetail from './pages/AgentDetail.jsx';
 import Integrations from './pages/Integrations.jsx';
 import Audit from './pages/Audit.jsx';
+import DoNotCall from './pages/DoNotCall.jsx';
 
 function RequireAuth({ children }) {
   const { user, loading, meError, retryMe } = useAuth();
@@ -79,6 +80,7 @@ export default function App() {
           <Route path="/team" element={<Team />} />
           <Route path="/settings" element={<Integrations />} />
           <Route path="/audit" element={<Audit />} />
+          <Route path="/dnc" element={<DoNotCall />} />
           <Route path="/profile" element={<Profile />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

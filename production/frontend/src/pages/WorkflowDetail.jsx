@@ -7,6 +7,7 @@ import { toast } from '../utils/toast.js';
 import { canAdminDept, canManageDept, describeTrigger, fmtIST, pct, userDepts } from '../utils/format.js';
 import { PageHead, PageState, Card, Stat, Empty } from '../components/ui.jsx';
 import WorkflowBuilder from '../components/WorkflowBuilder.jsx';
+import WorkflowGraph from '../components/WorkflowGraph.jsx';
 
 export default function WorkflowDetail() {
   const { dept, id } = useParams();
@@ -16,12 +17,6 @@ export default function WorkflowDetail() {
 }
 
 const STATUS_TONE = { RUNNING: 'badge-green', COMPLETED: 'badge-green', SCHEDULED: 'badge-amber', PAUSED: 'badge-amber', STOPPED: 'badge-red' };
-
-function describeRule(r) {
-  const when = [...(r.when.outcomes ?? []).map((o) => o.toLowerCase().replace('_', ' ')), ...(r.when.tags ?? [])].join(', ') || '—';
-  const then = r.actions.map((a) => (a.type === 'whatsapp' ? `whatsapp(${a.template})` : a.type === 'redial' ? `redial in ${a.after_minutes}m` : a.type.replace('_', ' '))).join(', ') || '—';
-  return `when ${when} → ${then}`;
-}
 
 function WorkflowDetailFor({ dept, id, manage, admin }) {
   const nav = useNavigate();
@@ -43,14 +38,15 @@ function WorkflowDetailFor({ dept, id, manage, admin }) {
       </>
     );
   }
-  const { workflow: wf, use_case: uc, agent, dataset, children, runs, stats } = q.data;
+  const { workflow: wf, use_case: uc, agent, dataset, parent, children, runs, stats } = q.data;
   const isStep = Boolean(wf.parent_id);
+  const parentName = parent?.name;
 
   if (editing) {
     return (
       <>
         <PageHead title={`Edit · ${wf.name}`} actions={<button type="button" className="btn-ghost" onClick={() => setSp({})}>Cancel</button>} />
-        <WorkflowBuilder dept={dept} data={builderQ.data} initial={wf}
+        <WorkflowBuilder dept={dept} data={builderQ.data} initial={wf} steps={children} initialSelected={sp.get('box') || undefined}
           onSaved={() => { q.reload(); setSp({}); }} />
       </>
     );
@@ -103,7 +99,18 @@ function WorkflowDetailFor({ dept, id, manage, admin }) {
         <Stat label="Connected" value={stats.connected} hint={pct(stats.connected, stats.dialed)} tone="green" />
         <Stat label="Priority" value={`P${wf.priority}`} hint={`${wf.redial_policy.max_attempts} attempts · ${wf.redial_policy.window_start}–${wf.redial_policy.window_end}`} />
       </div>
-      <div className="mt grid-2">
+      <div className="mt">
+      <Card title="Flow">
+        <WorkflowGraph trigger={wf.trigger} parentName={parentName} rules={wf.rules} taxonomy={uc.tag_taxonomy} steps={children}
+          who={isStep ? { k: 'trigger', title: 'Who', lines: ["parent's leads"] } : { k: 'data', title: 'Who', lines: [dataset?.name ?? 'no dataset'] }}
+          call={{ title: `Call · ${agent.name}`, lines: [uc.name, wf.from_number, `${wf.redial_policy.max_attempts} attempts · ${wf.redial_policy.window_start}–${wf.redial_policy.window_end}`] }}
+          onSelect={manage ? (box) => setSp({ edit: '1', box }) : undefined}
+          addStepHref={manage && !isStep ? `/d/${dept}/workflows/new?parent=${wf.id}` : null}
+          stepHref={(sid) => `/d/${dept}/workflows/${sid}`} />
+        {manage && <div className="page-hint">Click a box to edit it.</div>}
+      </Card>
+      </div>
+      <div className="mt" style={{ maxWidth: 520 }}>
         <Card title="Run">
           {manage ? (
             <div style={{ display: 'grid', gap: 10 }}>
@@ -121,19 +128,6 @@ function WorkflowDetailFor({ dept, id, manage, admin }) {
               {admin && <button type="button" className="btn-danger" disabled={busy} onClick={remove}>Delete workflow</button>}
             </div>
           ) : <div className="muted">View only.</div>}
-        </Card>
-        <Card title="Rules">
-          {wf.rules.length
-            ? <ul style={{ display: 'grid', gap: 6, listStyle: 'none' }}>{wf.rules.map((r, i) => <li key={i} className="chip" style={{ borderRadius: 'var(--r-sm)' }}>{describeRule(r)}</li>)}</ul>
-            : <div className="muted">Only the use-case defaults (hand-off on good/soft tags, DNC on dnc tags).</div>}
-          {children.length > 0 && (
-            <div style={{ marginTop: 14 }}>
-              <label>Follow-up steps</label>
-              {children.map((c) => (
-                <div key={c.id}><Link to={`/d/${dept}/workflows/${c.id}`}>↳ {c.name}</Link> <span className="muted">· {describeTrigger(c.trigger)}</span></div>
-              ))}
-            </div>
-          )}
         </Card>
       </div>
       <Card title="Run history">

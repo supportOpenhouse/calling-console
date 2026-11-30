@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api/client.js';
 import { useFetch } from '../api/useFetch.js';
-import { ATTEMPTS, CAP, DELAY_HOURS, EVERY_MINUTES, OptionSelect, PRIORITY, REDIAL_AFTER, TagPicker, minutesLabel } from './Pickers.jsx';
+import { ATTEMPTS, CAP, DELAY_HOURS, EVERY_MINUTES, MultiSelect, OptionSelect, PRIORITY, REDIAL_AFTER, TagPicker, minutesLabel } from './Pickers.jsx';
 import { Card } from './ui.jsx';
+import WorkflowGraph from './WorkflowGraph.jsx';
 import RedialPolicyFields from './RedialPolicyFields.jsx';
 
 const OUTCOMES = ['CONNECTED', 'NOT_PICKED', 'CARRIER_BLOCKED', 'VOICEMAIL', 'FAILED'];
@@ -53,7 +54,24 @@ function Chips({ label, items, selected, onToggle }) {
 
 // data = GET builder-data; initial = existing workflow row (edit) or a partial prefill (create).
 // workflows = the department's workflow list (new follow-up steps take the next step_order under their parent).
-export default function WorkflowBuilder({ dept, data, initial, workflows = [], onSaved }) {
+function readView() {
+  try { return localStorage.getItem('cc_wf_view') === 'graph' ? 'graph' : 'form'; } catch { return 'form'; }
+}
+
+function segmentLine(seg) {
+  const parts = [
+    seg.never_called && 'never called',
+    seg.segments?.length && seg.segments.join(', '),
+    seg.cities?.length && seg.cities.join(', '),
+    seg.societies?.length && `${seg.societies.length} societies`,
+    seg.max_attempts !== undefined && seg.max_attempts !== null && `called ≤ ${seg.max_attempts}`,
+    seg.limit && `cap ${seg.limit}`,
+  ].filter(Boolean);
+  return parts.join(' · ') || 'everyone';
+}
+
+// steps = this workflow's follow-up steps (graph only); initialSelected = open in Graph mode with that box selected.
+export default function WorkflowBuilder({ dept, data, initial, workflows = [], steps = [], initialSelected, onSaved }) {
   const editId = initial.id ?? null;
   const [useCaseId, setUseCaseId] = useState(initial.use_case_id ?? data.use_cases[0]?.id ?? '');
   const uc = data.use_cases.find((u) => u.id === useCaseId);
@@ -75,6 +93,9 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
   const [active, setActive] = useState(initial.active ?? true);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState(() => (initialSelected ? 'graph' : readView()));
+  const [selected, setSelected] = useState(initialSelected ?? null);
+  const pickView = (v) => { setView(v); try { localStorage.setItem('cc_wf_view', v); } catch { /* storage blocked: choice not remembered */ } };
   const isStep = trigger.type === 'AFTER_STEP';
   const tagsQ = useFetch(agentId ? `/api/agents/${agentId}/tags` : null);
   // the agent's tags, plus every tag of the chosen use case
@@ -153,9 +174,48 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
 
   const patchRule = (i, fn) => setRules(rules.map((r, j) => (j === i ? fn(r) : r)));
 
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 300px', gap: 20, alignItems: 'start' }}>
-      <div>
+  const ruleBox = (r, i) => (
+            <div key={i} style={{ border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 14, marginBottom: 10 }}>
+              <div className="form-grid">
+                <div><label>When outcome is</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {OUTCOMES.map((o) => (
+                      <button key={o} type="button" className={`pill ${r.when.outcomes?.includes(o) ? 'pill-on' : ''}`}
+                        onClick={() => patchRule(i, (x) => ({ ...x, when: { ...x.when, outcomes: toggleIn(x.when.outcomes, o) } }))}>{o.toLowerCase().replace('_', ' ')}</button>
+                    ))}
+                  </div>
+                </div>
+                <div><label>or tag is one of</label>
+                  <TagPicker options={tagOptions} value={r.when.tags} onChange={(t) => patchRule(i, (x) => ({ ...x, when: { ...x.when, tags: t } }))} />
+                </div>
+              </div>
+              <div style={{ marginTop: 10 }}>
+                <label>Then</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  {r.actions.map((a, k) => (
+                    <span key={k} className="chip" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                      {ACTIONS.find(([t]) => t === a.type)[1]}
+                      {a.type === 'whatsapp' && <input style={{ width: 130, padding: '2px 8px' }} placeholder="template" value={a.template}
+                        onChange={(e) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? { ...y, template: e.target.value } : y)) }))} />}
+                      {a.type === 'redial' && <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>after <OptionSelect value={a.after_minutes} options={REDIAL_AFTER} format={minutesLabel}
+                        onChange={(v) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? { ...y, after_minutes: v } : y)) }))} /></span>}
+                      <button type="button" className="modal-close" style={{ fontSize: 16 }} aria-label="Remove action"
+                        onClick={() => patchRule(i, (x) => ({ ...x, actions: x.actions.filter((_, m) => m !== k) }))}>×</button>
+                    </span>
+                  ))}
+                  <MultiSelect placeholder="+ actions" options={ACTIONS} value={r.actions.map((a) => a.type)}
+                    onChange={(types) => patchRule(i, (x) => ({
+                      ...x,
+                      actions: types.map((t) => x.actions.find((a) => a.type === t)
+                        ?? (t === 'whatsapp' ? { type: t, template: '' } : t === 'redial' ? { type: t, after_minutes: 180 } : { type: t })),
+                    }))} />
+                  <button type="button" className="btn-danger" style={{ marginLeft: 'auto' }} onClick={() => setRules(rules.filter((_, j) => j !== i))}>Remove rule</button>
+                </div>
+              </div>
+            </div>
+  );
+  const cards = {
+    purpose: (
         <Card title="1 · Purpose">
           <div className="form-grid">
             <div><label>Use case</label>
@@ -167,7 +227,8 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
             <div className="form-wide-2"><label>Purpose (shown on the calendar and to RMs)</label><input value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="Why we are calling these people this week" /></div>
           </div>
         </Card>
-
+    ),
+    agent: (
         <Card title="2 · Agent and number">
           <div className="form-grid">
             <div><label>Agent</label>
@@ -186,7 +247,8 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
             </div>
           </div>
         </Card>
-
+    ),
+    trigger: (
         <Card title="3 · Trigger: when does it run?">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
             {TRIGGERS.map(([t, l]) => (
@@ -234,8 +296,8 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
             </div>
           )}
         </Card>
-
-        {!isStep && (
+    ),
+    data: !isStep && (
           <Card title="4 · Data: who gets called">
             <div style={{ marginBottom: 14 }}><label>Dataset</label>
               <select value={datasetId} onChange={(e) => { setDatasetId(e.target.value); setSegment({ never_called: true }); setVariableMap({}); setPreview(null); }}>
@@ -276,59 +338,52 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
               </div>
             )}
           </Card>
-        )}
-
+    ),
+    policy: (
         <Card title="5 · Redial policy">
           <RedialPolicyFields value={policy} onChange={setPolicy} numbers={data.numbers.map((n) => n.number).filter((n) => n !== fromNumber)} />
         </Card>
-
+    ),
+    rules: (
         <Card title="6 · What happens after each call">
           <div className="page-hint" style={{ marginTop: 0, marginBottom: 12 }}>Good and soft tags from the use case already create a hand-off, and DNC tags block the number. These rules add to that.</div>
-          {rules.map((r, i) => (
-            <div key={i} style={{ border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 14, marginBottom: 10 }}>
-              <div className="form-grid">
-                <div><label>When outcome is</label>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {OUTCOMES.map((o) => (
-                      <button key={o} type="button" className={`pill ${r.when.outcomes?.includes(o) ? 'pill-on' : ''}`}
-                        onClick={() => patchRule(i, (x) => ({ ...x, when: { ...x.when, outcomes: toggleIn(x.when.outcomes, o) } }))}>{o.toLowerCase().replace('_', ' ')}</button>
-                    ))}
-                  </div>
-                </div>
-                <div><label>or tag is one of</label>
-                  <TagPicker options={tagOptions} value={r.when.tags} onChange={(t) => patchRule(i, (x) => ({ ...x, when: { ...x.when, tags: t } }))} />
-                </div>
-              </div>
-              <div style={{ marginTop: 10 }}>
-                <label>Then</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                  {r.actions.map((a, k) => (
-                    <span key={k} className="chip" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                      {ACTIONS.find(([t]) => t === a.type)[1]}
-                      {a.type === 'whatsapp' && <input style={{ width: 130, padding: '2px 8px' }} placeholder="template" value={a.template}
-                        onChange={(e) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? { ...y, template: e.target.value } : y)) }))} />}
-                      {a.type === 'redial' && <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>after <OptionSelect value={a.after_minutes} options={REDIAL_AFTER} format={minutesLabel}
-                        onChange={(v) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? { ...y, after_minutes: v } : y)) }))} /></span>}
-                      <button type="button" className="modal-close" style={{ fontSize: 16 }} aria-label="Remove action"
-                        onClick={() => patchRule(i, (x) => ({ ...x, actions: x.actions.filter((_, m) => m !== k) }))}>×</button>
-                    </span>
-                  ))}
-                  <select style={{ width: 'auto' }} value="" onChange={(e) => {
-                    const t = e.target.value;
-                    if (!t) return;
-                    const a = t === 'whatsapp' ? { type: t, template: '' } : t === 'redial' ? { type: t, after_minutes: 180 } : { type: t };
-                    patchRule(i, (x) => ({ ...x, actions: [...x.actions, a] }));
-                  }}>
-                    <option value="">+ action</option>
-                    {ACTIONS.map(([t, l]) => <option key={t} value={t}>{l}</option>)}
-                  </select>
-                  <button type="button" className="btn-danger" style={{ marginLeft: 'auto' }} onClick={() => setRules(rules.filter((_, j) => j !== i))}>Remove rule</button>
-                </div>
-              </div>
-            </div>
-          ))}
+          {rules.map((r, i) => ruleBox(r, i))}
           <button type="button" className="btn-ghost" onClick={() => setRules([...rules, { when: { tags: [] }, actions: [] }])}>+ Add rule</button>
         </Card>
+    ),
+  };
+  const parentName = data.parents.find((p) => p.id === parentId)?.name;
+  const selRule = selected?.startsWith('rule:') ? Number(selected.slice(5)) : null;
+  const panel = !selected ? null
+    : selected === 'agent' ? <>{cards.purpose}{cards.agent}</>
+      : selRule !== null ? (rules[selRule] ? <Card title={`Rule ${selRule + 1} · after the call`}>{ruleBox(rules[selRule], selRule)}</Card> : null)
+        : cards[selected];
+
+  return (
+    <>
+      <div className="toolbar" style={{ marginBottom: 12 }}>
+        {['form', 'graph'].map((v) => (
+          <button key={v} type="button" className={`pill ${view === v ? 'pill-on' : ''}`} onClick={() => pickView(v)}>{v === 'form' ? 'Form' : 'Graph'}</button>
+        ))}
+      </div>
+      {view === 'graph' && (
+      <Card title="Flow">
+        <WorkflowGraph trigger={trigger} parentName={parentName} rules={rules} taxonomy={uc?.tag_taxonomy} steps={steps}
+          who={isStep ? { k: 'trigger', title: 'Who', lines: ["parent's leads"] }
+            : { k: 'data', title: 'Who', lines: [ds?.name ?? '— pick a dataset —', segmentLine(segment)] }}
+          call={{ title: `Call · ${agent?.name ?? '—'}`, lines: [uc?.name ?? '', fromNumber || 'no number', `${policy.max_attempts} attempts · ${policy.window_start}–${policy.window_end}`] }}
+          selected={selected} onSelect={setSelected}
+          onAddRule={() => { setRules([...rules, { when: { tags: [] }, actions: [] }]); setSelected(`rule:${rules.length}`); }}
+          onRemoveRule={(i) => { setRules(rules.filter((_, j) => j !== i)); setSelected(null); }}
+          addStepHref={editId && !isStep ? `/d/${dept}/workflows/new?parent=${editId}` : null}
+          stepHref={(sid) => `/d/${dept}/workflows/${sid}`} />
+      </Card>
+      )}
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 300px', gap: 20, alignItems: 'start' }}>
+      <div style={{ minWidth: 0 }}>
+        {view === 'form'
+          ? <>{cards.purpose}{cards.agent}{cards.trigger}{cards.data}{cards.policy}{cards.rules}</>
+          : panel ?? <div className="page-hint" style={{ marginTop: 0 }}>Click a box in the flow to change it.</div>}
       </div>
 
       <aside className="card-block" style={{ position: 'sticky', top: 16 }}>
@@ -346,5 +401,6 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
         <div className="page-hint">Saving does not dial anyone. Start a run from the workflow page, or let the trigger do it.</div>
       </aside>
     </div>
+    </>
   );
 }

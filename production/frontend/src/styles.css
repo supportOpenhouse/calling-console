@@ -605,3 +605,40 @@ a.bar-row:hover { opacity: .8; }
 .prompt-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
 .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .tone-red { color: var(--red-fg); }
+
+/* MultiSelect (components/Pickers.jsx): native <details> dropdown of checkboxes */
+.multi-select { position: relative; }
+.multi-select > summary { list-style: none; cursor: pointer; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); font-size: 13px; white-space: nowrap; }
+.multi-select > summary::-webkit-details-marker { display: none; }
+.multi-select-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; min-width: 220px; max-height: 280px; overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 2px; }
+.multi-select-menu label { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-weight: 400; margin: 0; white-space: nowrap; }
+.multi-select-menu label:hover { background: var(--surface-2); }
+
+/* Workflow graph (components/WorkflowGraph.jsx): fixed grid, SVG connectors measured from the boxes */
+.wf-graph-scroll { overflow-x: auto; padding-bottom: 4px; }
+.wf-graph { position: relative; display: grid; grid-template-columns: repeat(3, max-content) minmax(max-content, 1fr); column-gap: 32px; row-gap: 10px; min-width: max-content; padding: 4px; }
+.wf-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.wf-edges path { fill: none; stroke: var(--border-2); stroke-width: 1.5; }
+.wf-edges path.wf-dash { stroke-dasharray: 4 4; }
+.wf-cell { display: flex; align-items: center; }
+.wf-branch { grid-column: 4; display: flex; align-items: center; gap: 32px; }
+.wf-actions { display: flex; flex-direction: column; gap: 6px; }
+.wf-steps { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.wf-node { position: relative; z-index: 1; min-width: 120px; max-width: 220px; padding: 8px 11px; border: 1px solid var(--border); border-left: 3px solid var(--border-2); border-radius: var(--r); background: var(--surface); color: var(--text); font-size: 12.5px; text-decoration: none; }
+.wf-title { font-weight: 600; }
+.wf-line { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.wf-click { cursor: pointer; }
+.wf-click:hover { border-color: var(--brand); }
+.wf-sel { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
+.wf-muted { opacity: 0.6; border-style: dashed; }
+.wf-accent { border-left-color: var(--brand); }
+.wf-info { border-left-color: var(--text-faint); }
+.wf-good { border-left-color: var(--green); }
+.wf-bad { border-left-color: var(--red); }
+.wf-warn { border-left-color: var(--amber); }
+.wf-step { border-left-color: var(--brand); }
+.wf-x { position: absolute; top: 2px; right: 4px; border: 0; background: none; color: var(--text-muted); font-size: 15px; line-height: 1; cursor: pointer; padding: 2px; }
+.wf-x:hover { color: var(--red); }
+.wf-link { border: 0; background: none; padding: 0; margin-top: 4px; color: var(--brand); font-size: 12px; cursor: pointer; }
+.wf-add { position: relative; z-index: 1; }
+.wf-panel { position: sticky; top: 16px; }
