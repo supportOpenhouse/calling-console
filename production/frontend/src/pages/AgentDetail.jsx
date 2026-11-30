@@ -38,7 +38,7 @@ function AgentDetailFor({ id }) {
       <PageHead title={a.name}
         sub={<>{a.vertical === 'BOTH' ? 'both' : a.vertical.toLowerCase()} · <span className="mono">{a.bolna_agent_id}</span> · synced {fmtIST(a.last_synced_at)}</>}
         actions={<Link to="/agents" className="btn-ghost">← Agents</Link>} />
-      <div className="two-col">
+      <div className="two-col sticky-left">
         <div>
           <Card title="System prompt" action={isOwner ? <span className="muted">Changes go live on the next call</span> : null}>
             {!cfg ? <div className="muted">{notSynced}</div> : isOwner

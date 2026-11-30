@@ -147,7 +147,7 @@ function FullConfig({ agentId, editable, onSaved }) {
         <div><label>Version name (optional)</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="next number" /></div>
         <div><label>Tags (comma separated)</label><input value={tags} onChange={(e) => setTags(e.target.value)} /></div>
       </div>
-      <div className="mt" style={{ display: 'flex', gap: 8 }}>
+      <div className="mt" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <button type="button" className="btn-ghost" disabled={busy} onClick={saveVersion}>Save as new version</button>
         <button type="button" className="btn-danger" disabled={busy} onClick={replace}>Replace live (PUT)</button>
         <button type="button" className="btn-link" disabled={busy} onClick={() => setText(pretty(editable))}>Reset</button>
@@ -181,12 +181,14 @@ function Versions({ agentId, onLive }) {
   }
   const d = q.data;
   const cols = [
-    { key: 'version_name', label: 'Version', render: (v) => <>{v.version_name}{v.is_current && <> <span className="badge badge-green">live</span></>}</> },
-    { key: 'version_status', label: 'Status' },
-    { key: 'tags', label: 'Tags', render: (v) => (v.tags ?? []).join(', ') || '—' },
-    { key: 'updated_at', label: 'Saved', render: (v) => fmtIST(v.updated_at ?? v.created_at) },
+    { key: 'version_name', label: 'Version', render: (v) => (
+      <>
+        <div>{v.version_name}{v.is_current && <> <span className="badge badge-green">live</span></>}</div>
+        <div className="muted">{v.version_status} · {fmtIST(v.updated_at ?? v.created_at)}{v.tags?.length ? ` · ${v.tags.join(', ')}` : ''}</div>
+      </>
+    ) },
     { key: 'actions', label: '', render: (v) => (
-      <span style={{ display: 'flex', gap: 8 }}>
+      <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
         <button type="button" className="btn-link" onClick={() => setOpen(v)}>View / edit</button>
         <button type="button" className="btn-link" onClick={() => rename(v)}>Rename / tags</button>
         {!v.is_current && <button type="button" className="btn-link" onClick={() => live(v)}>Make live</button>}
