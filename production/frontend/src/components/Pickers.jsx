@@ -1,5 +1,5 @@
 // Pickers that replace free typing where a wrong value silently breaks something.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 // Chosen tags as removable chips + a dropdown of the agent's tags (count = calls that returned it). `blocked` are
 // tags taken elsewhere (another bucket): not offered. "Other tag…" covers a tag no call has returned yet.
@@ -31,24 +31,43 @@ export function TagPicker({ options, value, onChange, blocked = [], placeholder 
 // Dropdown of checkboxes: tick several in one go. options = [[value, label]].
 export function MultiSelect({ options, value, onChange, placeholder, footer }) {
   const ref = useRef(null);
+  const [pos, setPos] = useState(null); // fixed to the window, so a scrolling/clipping card can't cut the menu off
   useEffect(() => {
-    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) ref.current.open = false; };
+    if (!pos) return undefined;
+    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) { ref.current.open = false; setPos(null); } };
+    const onScroll = (e) => { if (!ref.current?.contains(e.target)) { ref.current.open = false; setPos(null); } };
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, []);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [pos]);
+  function onToggle(e) {
+    if (!e.currentTarget.open) { setPos(null); return; }
+    const r = e.currentTarget.querySelector('summary').getBoundingClientRect();
+    const below = window.innerHeight - r.bottom;
+    setPos(below >= 300 || below >= r.top
+      ? { left: r.left, top: r.bottom + 4, maxHeight: Math.min(280, below - 12) }
+      : { left: r.left, bottom: window.innerHeight - r.top + 4, maxHeight: Math.min(280, r.top - 12) });
+  }
   const chosen = value ?? [];
   return (
-    <details ref={ref} className="multi-select">
+    <details ref={ref} className="multi-select" onToggle={onToggle}>
       <summary>{placeholder}</summary>
-      <div className="multi-select-menu">
-        {options.map(([v, l]) => (
-          <label key={v}>
-            <input type="checkbox" checked={chosen.includes(v)}
-              onChange={() => onChange(chosen.includes(v) ? chosen.filter((x) => x !== v) : [...chosen, v])} /> {l}
-          </label>
-        ))}
-        {footer}
-      </div>
+      {pos && (
+        <div className="multi-select-menu" style={pos}>
+          {options.map(([v, l]) => (
+            <label key={v}>
+              <input type="checkbox" checked={chosen.includes(v)}
+                onChange={() => onChange(chosen.includes(v) ? chosen.filter((x) => x !== v) : [...chosen, v])} /> {l}
+            </label>
+          ))}
+          {footer}
+        </div>
+      )}
     </details>
   );
 }

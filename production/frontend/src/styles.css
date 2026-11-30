@@ -610,7 +610,7 @@ a.bar-row:hover { opacity: .8; }
 .multi-select { position: relative; }
 .multi-select > summary { list-style: none; cursor: pointer; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); font-size: 13px; white-space: nowrap; }
 .multi-select > summary::-webkit-details-marker { display: none; }
-.multi-select-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; min-width: 220px; max-height: 280px; overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 2px; }
+.multi-select-menu { position: fixed; z-index: 1200; min-width: 220px; overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 2px; }
 .multi-select-menu label { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-weight: 400; margin: 0; white-space: nowrap; }
 .multi-select-menu label:hover { background: var(--surface-2); }
 
