@@ -31,7 +31,8 @@ from psycopg2.extras import Json
 
 from .. import config
 from ..db import get_conn
-from . import bolna, di_push, redial, scheduler, storage, workflows
+from . import bolna, di_push, kb_societies, redial, scheduler, storage, workflows
+from .audit import audit
 from .classify import (
     DNC_TAGS, TERMINAL_STATUSES, _parse_utc, classify_execution, is_terminal_status, lead_status_for, normalize_phone,
 )
@@ -42,6 +43,7 @@ from .settings_store import get_setting, set_setting
 log = logging.getLogger("sync")
 
 LOCK_KEY = 42100001
+KB_LOCK_KEY = 42100002  # the daily society knowledge base (run_kb_refresh): never blocks the sync
 SYNC_SECONDS = 300
 # The quick pull between syncs (run_quick): every agent, newest first, back to QUICK_LOOKBACK (the 240 s call cap
 # plus the extraction lag; anything later is caught by the 5-minute sync's 45-minute overlap). Bolna answers a page
@@ -51,6 +53,10 @@ QUICK_LOOKBACK = timedelta(minutes=15)
 QUICK_PAGE_SIZE = 20
 QUICK_MAX_PAGES = 5
 LAST_PULL = "lastPullAt"  # when the last quick pull reached Bolna for every agent (ISO UTC)
+# The society knowledge base: the last run ({started_at, finished_at, last_ok_at, ...result or error}, running_since
+# while one runs) and a manual "Refresh now" ({by, at}).
+KB_REFRESH = "kbSocietiesRefresh"
+KB_REQUESTED = "kbSocietiesRequested"
 FULL_SYNC_HOUR_IST = 3  # the first tick after 03:00 IST each night is a full sync
 PAGE_SIZE = 50
 MAX_PAGES = 40  # per agent and run, normal and full
@@ -862,7 +868,7 @@ def _run_steps(conn, report: dict, full: bool, max_pages: int | None) -> None:
 
 
 @contextmanager
-def sync_lock():
+def sync_lock(key: int = LOCK_KEY):
     """Take the sync lock without waiting: yields True when this caller holds it for the whole `with` block, False
     when another sync does. Every syncer goes through this (run_sync, so the thread, the CLI and "Sync now"; the
     backfill).
@@ -879,7 +885,7 @@ def sync_lock():
                             keepalives_count=3)
     try:
         with lock.cursor() as cur:
-            cur.execute("SELECT pg_try_advisory_xact_lock(%s)", (LOCK_KEY,))
+            cur.execute("SELECT pg_try_advisory_xact_lock(%s)", (key,))
             got = cur.fetchone()[0]
         yield got
     finally:
@@ -983,6 +989,58 @@ def run_quick() -> dict | None:
             conn.close()
 
 
+def kb_refresh_due(now: datetime, last: dict | None) -> bool:
+    """Daily, from FULL_SYNC_HOUR_IST, once an earlier run has succeeded: the first run is always "Refresh now"
+    (watched), so a deploy never starts switching agents on its own."""
+    if not last or not last.get("last_ok_at"):
+        return False
+    ist = now.astimezone(IST)
+    return ist.hour >= FULL_SYNC_HOUR_IST and _parse_utc(last["started_at"]).astimezone(IST).date() < ist.date()
+
+
+def run_kb_refresh() -> dict | None:
+    """kb_societies.refresh under its own lock when requested (KB_REQUESTED) or due (kb_refresh_due), and
+    PROPERTIES_DATABASE_URL is set; else None. The result (or error) is saved as KB_REFRESH and audited. A failed
+    run is not retried until the next day or the next "Refresh now"."""
+    if not config.PROPERTIES_DATABASE_URL:
+        return None
+    conn = get_conn()  # checked first on the pool: the lock opens a connection, and this runs every tick
+    try:
+        last, requested = get_setting(conn, KB_REFRESH), get_setting(conn, KB_REQUESTED)
+    finally:
+        conn.close()
+    if not requested and not kb_refresh_due(_utcnow(), last):
+        return None
+    with sync_lock(KB_LOCK_KEY) as got:
+        if not got:
+            return None
+        conn = get_conn()
+        try:
+            now = _utcnow()
+            last, requested = get_setting(conn, KB_REFRESH), get_setting(conn, KB_REQUESTED)  # again, under the lock
+            if not requested and not kb_refresh_due(now, last):
+                return None
+            set_setting(conn, KB_REQUESTED, None)
+            set_setting(conn, KB_REFRESH, {**(last or {}), "running_since": _iso(now)})
+            conn.commit()
+            report = {"started_at": _iso(now), "requested_by": (requested or {}).get("by"),
+                      "last_ok_at": (last or {}).get("last_ok_at")}
+            try:
+                report.update(kb_societies.refresh(now))
+                report["last_ok_at"] = report["started_at"]
+            except Exception as err:
+                log.exception("society knowledge base refresh failed")
+                report["error"] = _msg(err)
+            report["finished_at"] = _iso(_utcnow())
+            set_setting(conn, KB_REFRESH, report)
+            audit(conn, (requested or {}).get("by"), "knowledgebase.refresh", "knowledgebase", report.get("rag_id"),
+                  {k: v for k, v in report.items() if k != "requested_by"})
+            conn.commit()
+            return report
+        finally:
+            conn.close()
+
+
 def is_sync_due(now: datetime, last_report: dict | None) -> bool:
     """True when no 5-minute sync has started in the last SYNC_SECONDS (any worker's, or "Sync now")."""
     return last_report is None or now - _parse_utc(last_report["started_at"]) >= timedelta(seconds=SYNC_SECONDS)
@@ -1001,7 +1059,7 @@ def is_full_due(now: datetime, last_full_date: str | None) -> bool:
 # database keep the pace across workers.
 
 def _tick() -> None:
-    """The 5-minute sync when it is due, then a quick pull."""
+    """The 5-minute sync when it is due, then a quick pull, then the society knowledge base when requested / due."""
     conn = get_conn()
     try:
         last_full = get_setting(conn, "lastFullSyncDate")
@@ -1018,6 +1076,9 @@ def _tick() -> None:
     quick = run_quick()
     if quick and quick["errors"]:
         log.warning("quick pull: %s", "; ".join(quick["errors"])[:1000])
+    kb = run_kb_refresh()
+    if kb and "error" in kb:
+        log.warning("society knowledge base: %s", kb["error"])
 
 
 def _loop():

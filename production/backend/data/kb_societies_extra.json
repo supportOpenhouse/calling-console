@@ -1,0 +1,870 @@
+{
+ "source": "NCR_Society_Location_List.pdf as of 2026-11-27: societies not in master_societies (name match)",
+ "societies": [
+  {
+   "city": "Delhi",
+   "micro_market": "Central Delhi",
+   "text": "The Amaryllis (Karol Bagh)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "East Delhi",
+   "text": "Commonwealth Games Village (Near Akshardham, NH-24)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "North Delhi",
+   "text": "Parsvnath La Tropicana (Civil Lines, Khyber Pass)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "DLF Kings Court (Greater Kailash 2)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "Godrej South Estate (Okhla Phase 1)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "Risland Sky Mansion (Chhatarpur)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "Asian Games Village (Asiad) (Siri Fort Road)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "Tara Apartments (Alaknanda)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "Yamuna Apartments (Alaknanda)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "Som Vihar Apartments (RK Puram)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "Navjivan Vihar (Malviya Nagar)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "Hauz Khas Apartments (Hauz Khas)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South Delhi",
+   "text": "Mount Kailash Apartments (East of Kailash)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South West Delhi",
+   "text": "TARC Tripundra (Bijwasan Road)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "South West Delhi",
+   "text": "Vasant Kunj DDA Flats (Sector clusters) (Vasant Kunj)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "West Delhi",
+   "text": "DLF Capital Greens (Moti Nagar, Shivaji Marg)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "West Delhi",
+   "text": "DLF One Midtown (Moti Nagar)"
+  },
+  {
+   "city": "Delhi",
+   "micro_market": "West Delhi",
+   "text": "TARC Kailasa (Patel Road, Kirti Nagar)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Crossings Republik",
+   "text": "Ajnara Gen X (Crossings Republik, NH-24)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Crossings Republik",
+   "text": "Exotica Dreamville East (Crossings Republik, NH-24)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Indirapuram",
+   "text": "Orange County (Ahinsa Khand 1)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Indirapuram",
+   "text": "ATS Advantage Phase 2 (Ahinsa Khand 2)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Indirapuram",
+   "text": "Jaipuria Sunrise Greens (Ahinsa Khand 1)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Indirapuram",
+   "text": "Angel Mercury (Ahinsa Khand 2)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Indirapuram",
+   "text": "Rishabh Platinum (Ahinsa Khand 1)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Kaushambi",
+   "text": "Kaushambi Group Housing (cluster) (Kaushambi)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "NH-24",
+   "text": "Wave City (township) (Wave City, NH-24)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Raj Nagar Extension",
+   "text": "SG Impressions (Raj Nagar Extension)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Raj Nagar Extension",
+   "text": "VVIP Homes (Raj Nagar Extension)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Raj Nagar Extension",
+   "text": "Rishabh Hindon Green Valley (Raj Nagar Extension)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Raj Nagar Extension",
+   "text": "Officer's City (Raj Nagar Extension, NH-58)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Siddharth Vihar",
+   "text": "Prateek Grand Paeonia (Siddharth Vihar, NH-24)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Vaishali",
+   "text": "Cloud 9 Towers (Sector 1, Vaishali)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Vaishali",
+   "text": "Mahagun Metro Tower (Sector 4, Vaishali)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Vaishali",
+   "text": "Ramprastha Greens (Sector 7, Vaishali)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Vaishali",
+   "text": "Ramprastha Max City (Sector 4, Vaishali)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Vasundhara",
+   "text": "Olive County (Sector 5, Vasundhara)"
+  },
+  {
+   "city": "Ghaziabad",
+   "micro_market": "Vasundhara",
+   "text": "Vasundhara Awas Vikas Societies (cluster) (Vasundhara Sectors 1-19)"
+  },
+  {
+   "city": "Greater Noida",
+   "micro_market": "Chi-Phi",
+   "text": "ATS Paradiso (Chi 4)"
+  },
+  {
+   "city": "Greater Noida",
+   "micro_market": "ETA",
+   "text": "Migsun Wynn (ETA 2)"
+  },
+  {
+   "city": "Greater Noida",
+   "micro_market": "Omega",
+   "text": "NRI City (Omega 1)"
+  },
+  {
+   "city": "Greater Noida",
+   "micro_market": "Pari Chowk",
+   "text": "Jaypee Greens (Golf Township) (Surajpur-Kasna Rd)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Gaur City 1 (Avenues) (Sector 4, GN West)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Galaxy North Avenue 1 (Gaur City, Sector 4)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Mahagun Mywoods (Gaur City area, Sector 16C)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Panchsheel Greens 1 (Sector 16B, GN West)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Supertech Eco Village 2 (Sector 16B, GN West)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Supertech Eco Village 3 (Sector 16B, GN West)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Supertech Eco Village 4 (Sector 16B, GN West)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Amrapali Leisure Valley (Tech Zone 4)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Cherry County (Tech Zone 4)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Palm Olympia (Sector 16C, GN West)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Casa Greens 1 (Sector 16, GN West)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Flora Heritage (Sector 1, GN West)"
+  },
+  {
+   "city": "Greater Noida West",
+   "micro_market": "Noida Extension",
+   "text": "Earthcon Casa Royale (Tech Zone 4)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "Ramprastha City - The Edge Towers (Sector 37D)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "Raheja Shilas / Vedaanta (Sector 109)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "Sobha International City (villas) (Sectors 106/109)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "Chintels Paradiso (Sector 109)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "Puri Aanand Vilas (Sector 81)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "Shapoorji Pallonji Joyville (Sector 102)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "International City by Sobha (phase 2) (Sector 109)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "Oyster Grande II / Brahma City belt (Sector 102/103)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "Whiteland Blissville (Sector 76)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway",
+   "text": "Sobha Altus (Sector 106)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway belt",
+   "text": "Supertech Azaliya (Sector 68)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway belt",
+   "text": "Satya Merano Greens (floors) (Sector 99A)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway belt",
+   "text": "Whiteland The Aspen (Sector 76)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway belt",
+   "text": "Agrante Beethoven 8 (affordable) (Sector 107)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Dwarka Expressway belt",
+   "text": "Tata La Vida (Sector 113)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Faridabad Rd",
+   "text": "BPTP Visionnaire (Faridabad edge) (Sector 70A)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Unitech World Spa (Sector 30/41 (Spa area))"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Pioneer Park Presidia (Sector 62)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Grand Hyatt Residences (Ireo City) (Sector 58)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "M3M Golf Estate (Sector 65)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Emaar Emerald Floors Premier (Sector 65)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Emaar Emerald Estate (Sector 65)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Emaar Palm Terraces / Select (Sector 66)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Emaar Palm Drive (Sector 66)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Emaar Marbella (villas) (Sector 66)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Emaar Digi Homes (Sector 62)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Bestech Park View Altura (Sector 79)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Adani Samsara Vilasa (Sector 63)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Conscient Hines Elevate (Sector 59)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Anant Raj Estate (The Estate Residences) (Sector 63A)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Ansal Esencia (Sector 67)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Smartworld Gems / Orchard (Sectors 89/61)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Trump Towers Delhi NCR (Sector 65)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "DLF Arbour (Sector 63)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Ext Road",
+   "text": "Emaar Urban Oasis (Sector 62)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "DLF Windsor Court (DLF Phase 4)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "DLF Hamilton Court (DLF Phase 4)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "The Laburnum (Sector 28)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "Palm Springs Plaza / Residences (Sector 54)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "Suncity Township (plots+floors) (Sector 54)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "Vatika City Homes / Sovereign Apartments (Sector 53)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "Ansal Celebrity Homes (DLF Phase 4 / Galleria)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "Ritz Residency (Sector 53)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "Sun City (Suncity) (Sector 54)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Golf Course Road",
+   "text": "The Palm Springs (Sec 54) (Sector 54)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Gwal Pahari",
+   "text": "Ireo Gurgaon Hills (Gurgaon-Faridabad Rd)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "MG Road",
+   "text": "DLF Beverly Park 1 (MG Road)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "MG Road",
+   "text": "DLF Beverly Park 2 (MG Road)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "MG Road",
+   "text": "Essel Towers (MG Road)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "MG Road",
+   "text": "Heritage City (MG Road, Sector 25)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "MG Road",
+   "text": "The Palms (South City 1) (South City 1)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Signature Global (affordable cluster) (Sectors 79-95 (multiple))"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "DLF New Town Heights 3 (Sector 91)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "DLF Garden City (plots) (Sectors 91/92)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Vatika India Next (township) (Sectors 82/83/84/85)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Vatika Boulevard Heights (Sector 83)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Vatika Xpressions (floors) (Sectors 88A/88B)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Orris Woodview Residences (Sector 89)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Emaar Palm Hills (Sector 77)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Emaar Palm Premier (Sector 77)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Raheja Vanya (Sector 99A)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Signature Global City 92 / 93 (Sectors 92/93)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "ATS Grandstand (Sector 99A)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "OSB Golf Heights (affordable) (Sector 69)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "New Gurgaon",
+   "text": "Mahira Homes (affordable) (Sectors 68/103/104)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Nirvana Country",
+   "text": "Unitech Espace (Nirvana Country) (Sector 50)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Nirvana Country",
+   "text": "Unitech The Close North (Sector 50)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Nirvana Country",
+   "text": "Unitech The Close South (Sector 50)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Nirvana Country",
+   "text": "Nirvana Country (plots/villas) (Sector 50)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Palam Vihar",
+   "text": "Palam Vihar (plots/floors) (Palam Vihar)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Palam Vihar",
+   "text": "Ansals Palam Triangle (Palam Vihar)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Palam Vihar",
+   "text": "Emaar Capital / MGF Vilas area (Palam Vihar Extension)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "SPR / New Gurgaon",
+   "text": "DLF Privana West (Sector 76)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sector 30/33",
+   "text": "Uniworld City / Uniworld Resorts (Sector 30)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sector 45-46",
+   "text": "Greenwood City (Sectors 45/46)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sector 49-50",
+   "text": "Rosewood City (Sectors 49/50)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sector 51",
+   "text": "Mayfield Gardens (Sectors 47/50/51/57)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sector 55-57 belt",
+   "text": "Sushant Lok 2 (Sector 55/56)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sector 55-57 belt",
+   "text": "Sushant Lok 3 (Sector 57)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sector 56",
+   "text": "HUDA Sector 56 (CGHS societies cluster) (Sector 56)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sector 57",
+   "text": "May Fair (Mayfield) Ansals Florence Marvel (Sector 57)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sector 59",
+   "text": "Tata Raisina Residency (Sector 59)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna",
+   "text": "Ansal Versalia (Sector 67A / Sohna Rd)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna",
+   "text": "Central Park Sky Villas / Bignonia Towers (Sector 33 Sohna)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road",
+   "text": "South City 2 (plots/floors) (Sectors 49/50)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road",
+   "text": "Uppal Southend (Sector 49)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road",
+   "text": "Tatvam Villas (Sector 48)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road",
+   "text": "Bestech Park View City 1 (Sector 48)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road",
+   "text": "Unitech Uniworld Gardens 1 (Sector 47)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road",
+   "text": "Central Park 2 - Belgravia (Sector 48)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road",
+   "text": "Central Park 2 - The Room / Bellevue (Sector 48)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road",
+   "text": "Eldeco Mansionz (Sector 48)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road",
+   "text": "SS The Hillview / Southend (Sector 49)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sohna Road belt",
+   "text": "Pareena Micasa / Laxmi Apartments (affordable) (Sector 68/99A)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "South City",
+   "text": "South City 1 (plots/floors) (Sectors 30/31/40/41)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sushant Lok",
+   "text": "Maple Heights (Sushant Lok 1, Block B)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sushant Lok",
+   "text": "Sushant Lok 1 (builder floors/plots) (Sushant Lok 1)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sushant Lok",
+   "text": "Silverglades The Ivy / Laburnum area (Sushant Lok 1)"
+  },
+  {
+   "city": "Gurgaon",
+   "micro_market": "Sushant Lok",
+   "text": "Silverglades Hightown Residences (Sushant Lok 1)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "City Centre",
+   "text": "Wave City Center (Trucia/Eminence) (Sector 32)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Jaypee Wish Town",
+   "text": "Jaypee Greens The Kube (Sector 128)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "ATS Knightsbridge (Sector 124)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "Omaxe Grand Woods (Sector 93B)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "Max Estate 128 (Sector 128)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "Lotus Boulevard (Sector 100)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "Lotus Boulevard Espacia (Sector 100)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "Lotus Panache (Sector 110)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "Lotus 300 (Sector 107)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "Lotus Zing (Sector 168)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "M3M The Cullinan (Sector 94)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Noida Expressway",
+   "text": "Tata Eureka Park (Sector 150)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Old Noida",
+   "text": "Shatabdi Rail Vihar (Sector 62)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Sector 117-121 belt",
+   "text": "Unitech Unihomes (Sector 117)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Sector 74-79 belt",
+   "text": "Supertech Capetown (Sector 74)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Sector 74-79 belt",
+   "text": "Ajnara Grand Heritage (Sector 74)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Sector 74-79 belt",
+   "text": "Gardenia Golf City (Sector 75)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Sector 74-79 belt",
+   "text": "Antriksh Golf View 1 & 2 (Sector 78)"
+  },
+  {
+   "city": "Noida",
+   "micro_market": "Sector 74-79 belt",
+   "text": "Sports City / Aims Golf Avenue 2 (Sector 75)"
+  }
+ ]
+}

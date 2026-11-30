@@ -7,17 +7,20 @@ Bolna never gives an uploaded PDF back, so a PDF uploaded here is also kept in R
 signed-in users by GET /knowledgebases/<rag_id>/file; a PDF uploaded in Bolna directly has no copy."""
 from __future__ import annotations
 
-import re
-from urllib.parse import urlparse
-
 import io
+import re
+from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 from flask import Blueprint, g, jsonify, request, send_file
 
+from .. import config
 from ..db import get_conn
-from ..services import bolna, rbac, storage
+from ..services import bolna, kb_societies, rbac, storage
+from ..services import sync as sync_svc
 from ..services.audit import audit
 from ..services.errors import ApiError, bad_request
+from ..services.settings_store import get_setting, set_setting
 from .auth import require_auth
 
 bp = Blueprint("knowledgebases", __name__, url_prefix="/api")
@@ -47,7 +50,10 @@ def _audit(action: str, rag_id: str | None, meta: dict) -> None:
 @bp.get("/knowledgebases")
 @require_auth()
 def list_knowledgebases():
-    return jsonify({"items": bolna.list_knowledgebases()})
+    """Bolna's list, each with `used_by` = the names of the agents whose config points at it."""
+    by = kb_societies.agents_by_vector()
+    return jsonify({"items": [{**k, "used_by": [a["name"] for a in by.get(k.get("vector_id"), [])]}
+                              for k in bolna.list_knowledgebases()]})
 
 
 @bp.get("/knowledgebases/<rag_id>")
@@ -109,11 +115,13 @@ def create_knowledgebase():
 @bp.delete("/knowledgebases/<rag_id>")
 @require_auth()
 def delete_knowledgebase(rag_id):
-    """409 while an agent uses it (Bolna's agent_count / is_used_by_agents): detach it from the agent in Bolna first."""
+    """409 while an agent's config points at it (its vector_id in llm_config.rag_config; Bolna's own agent_count
+    misses these): remove it from the agent in Bolna first."""
     rbac.require(g.user, "owner", "SUPPLY")
     kb = bolna.get_knowledgebase(_rag_id(rag_id))
-    if kb.get("is_used_by_agents") or kb.get("agent_count"):
-        raise ApiError(409, f"{kb.get('file_name')} is used by {int(kb.get('agent_count') or 0)} agent(s): "
+    users = [a["name"] for a in kb_societies.agents_using({kb["vector_id"]})] if kb.get("vector_id") else []
+    if users or kb.get("is_used_by_agents") or kb.get("agent_count"):
+        raise ApiError(409, f"{kb.get('file_name')} is used by {', '.join(users) or 'an agent'}: "
                             "remove it from the agent in Bolna first")
     r = bolna.delete_knowledgebase(rag_id)
     if kb.get("source_type") == "pdf" and storage.storage_enabled():
@@ -131,3 +139,33 @@ def knowledgebase_file(rag_id):
         raise ApiError(404, "no copy of this PDF: it was uploaded in Bolna directly, and Bolna does not give files back")
     name = bolna.get_knowledgebase(rag_id).get("file_name") or f"{rag_id}.pdf"
     return send_file(io.BytesIO(data), mimetype="application/pdf", download_name=name, as_attachment=False)
+
+
+@bp.get("/knowledgebases/societies")
+@require_auth()
+def societies_status():
+    """The daily society list knowledge base: its last run (sync.KB_REFRESH) and a pending "Refresh now"."""
+    conn = get_conn()
+    try:
+        return jsonify({"enabled": bool(config.PROPERTIES_DATABASE_URL), "file_name": kb_societies.FILE_NAME,
+                        "last": get_setting(conn, sync_svc.KB_REFRESH),
+                        "requested": get_setting(conn, sync_svc.KB_REQUESTED)})
+    finally:
+        conn.close()
+
+
+@bp.post("/knowledgebases/societies/refresh")
+@require_auth()
+def societies_refresh():
+    """Queue a rebuild now (the sync thread picks it up within seconds). The first run is always this one."""
+    rbac.require(g.user, "owner", "SUPPLY")
+    if not config.PROPERTIES_DATABASE_URL:
+        raise ApiError(503, "PROPERTIES_DATABASE_URL is not set, so the society list can't be built")
+    conn = get_conn()
+    try:
+        set_setting(conn, sync_svc.KB_REQUESTED, {"by": g.user["id"], "at": datetime.now(timezone.utc).isoformat()})
+        audit(conn, g.user["id"], "knowledgebase.refresh_requested", "knowledgebase", None, {})
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"queued": True}), 202

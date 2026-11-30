@@ -46,6 +46,10 @@ INGEST_TOKEN = os.environ.get("INGEST_TOKEN", "")
 DI_AI_CALLS_URL = os.environ.get("DI_AI_CALLS_URL", "")
 DI_AI_CALLS_TOKEN = os.environ.get("DI_AI_CALLS_TOKEN", "")
 
+# Properties DB (master_societies), read-only: the daily society list knowledge base (services/kb_societies.py).
+# Unset = no refresh.
+PROPERTIES_DATABASE_URL = os.environ.get("PROPERTIES_DATABASE_URL", "")
+
 # Interakt (WhatsApp)
 INTERAKT_API_KEY = os.environ.get("INTERAKT_API_KEY", "")
 INTERAKT_FROM = os.environ.get("INTERAKT_FROM", "")

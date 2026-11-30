@@ -2,7 +2,8 @@ import io
 
 import pytest
 
-from ..services import storage
+from .. import config
+from ..services import kb_societies, storage, sync
 from .conftest import auth_headers
 from .factories import make_user
 
@@ -42,7 +43,7 @@ def _audits(conn, action):
 def test_anyone_signed_in_lists_and_views(client, conn, bolna_stub):
     bolna_stub.kbs = {KB: _kb()}
     h = _hdr(conn, "VIEWER")
-    assert client.get("/api/knowledgebases", headers=h).json == {"items": [_kb()]}
+    assert client.get("/api/knowledgebases", headers=h).json == {"items": [{**_kb(), "used_by": []}]}
     assert client.get(f"/api/knowledgebases/{KB}", headers=h).json["file_name"] == "NCR_Society_Location_List.pdf"
     assert client.get("/api/knowledgebases/all", headers=h).status_code == 400  # never a path into Bolna's /all
     assert client.get("/api/knowledgebases").status_code == 401
@@ -88,11 +89,15 @@ def test_only_owners_create_or_delete(client, conn, bolna_stub):
     assert not [c for c in bolna_stub.calls if c[0] in ("create_knowledgebase", "delete_knowledgebase")]
 
 
-def test_delete_refuses_one_an_agent_uses(client, conn, bolna_stub):
+def test_delete_refuses_one_an_agent_uses(client, conn, bolna_stub, monkeypatch):
     h = _hdr(conn, "ADMIN")
     bolna_stub.kbs = {KB: _kb(agent_count=2.0, is_used_by_agents=True)}
     r = client.delete(f"/api/knowledgebases/{KB}", headers=h)
-    assert r.status_code == 409 and "2 agent(s)" in r.json["error"]
+    assert r.status_code == 409 and "used by an agent" in r.json["error"]
+    bolna_stub.kbs = {KB: _kb(vector_id="v1")}  # Bolna says 0 agents, but an agent's config points at it
+    monkeypatch.setattr(kb_societies, "agents_using", lambda ids: [{"id": "a1", "name": "JMD Seller"}] if ids == {"v1"} else [])
+    r = client.delete(f"/api/knowledgebases/{KB}", headers=h)
+    assert r.status_code == 409 and "used by JMD Seller" in r.json["error"]
     bolna_stub.kbs = {KB: _kb()}
     assert client.delete(f"/api/knowledgebases/{KB}", headers=h).json["state"] == "deleted"
     assert bolna_stub.calls[-1] == ("delete_knowledgebase", (KB,))
@@ -125,3 +130,14 @@ def test_delete_removes_our_copy(client, conn, bolna_stub, r2):
     r2[KB] = PDF
     assert client.delete(f"/api/knowledgebases/{KB}", headers=_hdr(conn, "ADMIN")).status_code == 200
     assert r2 == {}
+
+
+def test_society_list_status_and_refresh_now(client, conn, monkeypatch):
+    viewer, owner = _hdr(conn, "VIEWER"), _hdr(conn, "ADMIN")
+    r = client.get("/api/knowledgebases/societies", headers=viewer)
+    assert r.json == {"enabled": False, "file_name": "NCR_Society_Location_List.pdf", "last": None, "requested": None}
+    assert client.post("/api/knowledgebases/societies/refresh", headers=owner).status_code == 503
+    monkeypatch.setattr(config, "PROPERTIES_DATABASE_URL", "postgresql://properties")
+    assert client.post("/api/knowledgebases/societies/refresh", headers=viewer).status_code == 403
+    assert client.post("/api/knowledgebases/societies/refresh", headers=owner).status_code == 202
+    assert client.get("/api/knowledgebases/societies", headers=viewer).json["requested"]["at"]

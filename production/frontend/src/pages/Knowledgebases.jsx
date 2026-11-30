@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { api, download, upload } from '../api/client.js';
 import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
-import { uploadSizeError } from '../utils/format.js';
+import { fmtIST, uploadSizeError } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
 import { PageHead, PageState, Card, Table, Empty, Modal } from '../components/ui.jsx';
 
@@ -62,7 +62,7 @@ export default function Knowledgebases() {
     { key: 'similarity_top_k', label: 'Top K', align: 'right', render: (k) => num(k.similarity_top_k) },
     { key: 'overlapping', label: 'Overlap', align: 'right', render: (k) => num(k.overlapping) },
     { key: 'language_support', label: 'Language', render: (k) => lang(k.language_support) },
-    { key: 'agent_count', label: 'Agents', align: 'right', render: (k) => num(k.agent_count) },
+    { key: 'used_by', label: 'Used by', render: (k) => (k.used_by.length ? <span title={k.used_by.join('\n')}>{k.used_by.length} agent{k.used_by.length > 1 ? 's' : ''}</span> : '—') },
     { key: 'humanized_created_at', label: 'Created', render: (k) => <span title={k.created_at}>{k.humanized_created_at || '—'}</span> },
     { key: 'actions', label: '', render: (k) => (
       <span style={{ display: 'flex', gap: 8 }}>
@@ -82,6 +82,7 @@ export default function Knowledgebases() {
             {owner && <button type="button" className="btn-primary" onClick={() => setCreating(true)}>New knowledge base</button>}
           </span>
         )} />
+      <SocietyList owner={owner} onDone={q.reload} />
       <PageState loading={q.loading} error={q.error} onRetry={q.reload} />
       {q.data && (items.length
         ? <Card><Table cols={cols} rows={items.map((k) => ({ ...k, id: k.rag_id }))} /></Card>
@@ -89,6 +90,58 @@ export default function Knowledgebases() {
       {creating && <CreateModal onClose={() => setCreating(false)} onCreated={() => { setCreating(false); q.reload(); }} />}
       {viewing && <DetailsModal ragId={viewing} onClose={() => setViewing(null)} />}
     </>
+  );
+}
+
+// The daily society list knowledge base (master_societies tagged [active] / [inactive]); the backend rebuilds it,
+// switches the agents and deletes the old one. The first run is "Refresh now"; then daily after 03:00 IST.
+function SocietyList({ owner, onDone }) {
+  const s = useFetch('/api/knowledgebases/societies');
+  const [queued, setQueued] = useState(false);
+  const last = s.data?.last;
+  const busy = Boolean(s.data?.requested || last?.running_since);
+
+  useEffect(() => {
+    if (!busy && !queued) return undefined;
+    const t = setInterval(s.reload, 5000);
+    return () => clearInterval(t);
+  }, [busy, queued, s.reload]);
+  useEffect(() => {
+    if (queued && s.data && !busy) { setQueued(false); onDone(); } // a queued run has finished
+  }, [queued, busy, s.data, onDone]);
+
+  async function refresh() {
+    try {
+      await api.post('/api/knowledgebases/societies/refresh', undefined, { toast: 'Queued · starts within a minute' });
+      setQueued(true);
+      s.reload();
+    } catch { /* api.post already toasted */ }
+  }
+
+  const c = last?.societies;
+  let line;
+  if (!s.data) line = null;
+  else if (!s.data.enabled) line = <span className="muted">PROPERTIES_DATABASE_URL is not set on the server.</span>;
+  else if (busy) line = <span>{last?.running_since ? `Running since ${fmtIST(last.running_since)}` : 'Queued'}…</span>;
+  else if (!last) line = <span className="muted">Never built. Refresh now builds it once; after that it runs daily after 03:00 IST.</span>;
+  else {
+    line = (
+      <>
+        {last.error
+          ? <div style={{ color: 'var(--red)' }}>Failed {fmtIST(last.finished_at)}: {last.error}</div>
+          : <div>Updated {fmtIST(last.finished_at)} · {c.active.toLocaleString('en-IN')} active · {c.inactive} inactive · {c.not_in_master} not in master · agents: {last.agents.join(', ') || 'none'}</div>}
+        <div className="muted">
+          {last.last_ok_at ? `Last good build ${fmtIST(last.last_ok_at)} · daily after 03:00 IST` : 'Not built yet: the daily run starts after one good Refresh now'}
+        </div>
+      </>
+    );
+  }
+  return (
+    <Card title={`Society list · ${s.data?.file_name ?? ''}`}
+      action={owner && s.data?.enabled && <button type="button" className="btn-ghost" disabled={busy || queued} onClick={refresh}>Refresh now</button>}>
+      <PageState loading={s.loading} error={s.error} onRetry={s.reload} />
+      {line}
+    </Card>
   );
 }
 
