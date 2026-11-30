@@ -59,6 +59,29 @@ def get_agent(agent_id):
         conn.close()
 
 
+@bp.get("/agents/<agent_id>/tags")
+@require_auth()
+def agent_tags(agent_id):
+    """The tags this agent can return, for pickers: every tag on its calls (with how many calls), plus tags already
+    in the taxonomy of a use case it is the default agent of (n 0). Most-used first."""
+    conn = get_conn()
+    try:
+        row = _load(conn, agent_id)
+        if not _visible(g.user, row):
+            raise forbidden("forbidden")
+        with conn.cursor() as cur:
+            cur.execute("SELECT lower(tag) AS tag, count(*)::int AS n FROM call WHERE agent_id = %s AND tag IS NOT NULL "
+                        "AND tag <> '' GROUP BY 1", (agent_id,))
+            seen = {r["tag"]: r["n"] for r in cur.fetchall()}
+            cur.execute("SELECT DISTINCT lower(t) AS tag FROM use_case u, jsonb_each(u.tag_taxonomy) e, "
+                        "jsonb_array_elements_text(e.value) t WHERE u.default_agent_id = %s", (agent_id,))
+            for r in cur.fetchall():
+                seen.setdefault(r["tag"], 0)
+        return jsonify({"tags": [{"tag": t, "n": n} for t, n in sorted(seen.items(), key=lambda x: (-x[1], x[0]))]})
+    finally:
+        conn.close()
+
+
 @bp.post("/agents/refresh")
 @require_auth()
 def refresh_agents():

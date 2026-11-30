@@ -207,3 +207,24 @@ def test_number_put_keeps_absent_keys(client, conn):
     r = client.put(f"/api/numbers/{n['id']}", headers=h, json={"active": False})
     assert r.status_code == 200 and r.get_json()["label"] == "Main" and r.get_json()["active"] is False
     assert client.put(f"/api/numbers/{n['id']}", headers=h, json={}).status_code == 400
+
+
+def test_agent_tags_for_pickers(client, conn):
+    from datetime import datetime, timezone
+    from .factories import make_call
+    a = make_agent(conn)
+    for i, t in enumerate(("want_to_sell", "want_to_sell", "Not_Picked")):
+        make_call(conn, agent=a, tag=t, phone=f"+91981000000{i}", started_at=datetime.now(timezone.utc))
+    uc = make_use_case(conn, tag_taxonomy={"good": ["visit_booked"], "soft": [], "terminal": [], "dnc": [], "retry": []})
+    with conn.cursor() as cur:
+        cur.execute("UPDATE use_case SET default_agent_id = %s WHERE id = %s", (a["id"], uc["id"]))
+    o, h = _hdr(conn, role="ADMIN", vertical="BOTH")
+    assert client.get(f"/api/agents/{a['id']}/tags", headers=h).json["tags"] == [
+        {"tag": "want_to_sell", "n": 2}, {"tag": "not_picked", "n": 1}, {"tag": "visit_booked", "n": 0}]
+
+
+def test_a_tag_can_sit_in_one_bucket_only(client, conn):
+    o, h = _hdr(conn, role="ADMIN", vertical="BOTH")
+    tx = {"good": ["want_to_sell"], "soft": [], "terminal": [], "dnc": ["Want_To_Sell"], "retry": []}
+    r = client.post("/api/departments/supply/use-cases", headers=h, json={"key": "x", "name": "X", "tag_taxonomy": tx})
+    assert r.status_code == 400 and "in both good and dnc" in r.json["error"]

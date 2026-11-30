@@ -23,6 +23,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 export default function Layout() {
   const { user, logout } = useAuth();
   const { theme, toggle } = useTheme();
+  const onProfile = Boolean(useMatch('/profile'));
   const nav = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('cc_sidebar_collapsed') === '1');
@@ -97,13 +98,13 @@ export default function Layout() {
         </nav>
 
         <div className="sidebar-foot">
-          <div className="sidebar-user">
+          <NavLink to="/profile" className="sidebar-user" title="Profile" onClick={() => setMobileOpen(false)}>
             <span className="avatar">{initials(user.name, user.email)}</span>
             <div className="su-text">
               <div className="su-name">{user.name || user.email}</div>
               <div className="su-role">{user.role}</div>
             </div>
-          </div>
+          </NavLink>
         </div>
       </aside>
 
@@ -113,10 +114,14 @@ export default function Layout() {
           <button className="icon-btn topbar-menu" onClick={() => setMobileOpen(true)} aria-label="Menu"><IconMenu /></button>
           <h1 ref={setTitleSlot} />
           <div className="topbar-spacer" />
-          <button className="icon-btn" onClick={toggle} aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}>
-            {theme === 'dark' ? <IconSun /> : <IconMoon />}
-          </button>
-          <button className="icon-btn" onClick={logout} aria-label="Logout" title="Logout"><IconLogout /></button>
+          {onProfile && (
+            <>
+              <button type="button" className="btn-ghost" onClick={toggle}>
+                {theme === 'dark' ? <><IconSun /> Light theme</> : <><IconMoon /> Dark theme</>}
+              </button>
+              <button type="button" className="btn-danger" onClick={logout}><IconLogout /> Log out</button>
+            </>
+          )}
         </header>
         <main className="main"><TitleSlot.Provider value={titleSlot}><Outlet /></TitleSlot.Provider></main>
       </div>

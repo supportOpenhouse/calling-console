@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { api } from '../api/client.js';
 import { toast } from '../utils/toast.js';
 import { Modal } from './ui.jsx';
+import { useFetch } from '../api/useFetch.js';
+import { OptionSelect, PRIORITY, TagPicker } from './Pickers.jsx';
 
 const TAX = [['good', 'Good'], ['soft', 'Soft'], ['retry', 'Retry'], ['terminal', 'Final'], ['dnc', 'DNC']];
-const list = (s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 
 // uc = existing use case (edit) or null (create). Every taxonomy list is sent, even when empty.
 export default function UseCaseEditor({ dept, uc, agents, onClose, onSaved }) {
@@ -15,10 +16,12 @@ export default function UseCaseEditor({ dept, uc, agents, onClose, onSaved }) {
     priority: uc?.priority ?? 5,
     color: uc?.color ?? (dept === 'supply' ? '#12315C' : '#FA531B'),
     active: uc?.active ?? true,
-    tax: Object.fromEntries(TAX.map(([k]) => [k, (uc?.tag_taxonomy?.[k] ?? []).join(', ')])),
+    tax: Object.fromEntries(TAX.map(([k]) => [k, uc?.tag_taxonomy?.[k] ?? []])),
   }));
   const [busy, setBusy] = useState(false);
   const set = (k, x) => setV((p) => ({ ...p, [k]: x }));
+  const tagsQ = useFetch(v.default_agent_id ? `/api/agents/${v.default_agent_id}/tags` : null);
+  const tagOptions = tagsQ.data?.tags ?? [];
 
   async function save() {
     setBusy(true);
@@ -30,7 +33,7 @@ export default function UseCaseEditor({ dept, uc, agents, onClose, onSaved }) {
         priority: Number(v.priority),
         color: v.color,
         active: v.active,
-        tag_taxonomy: Object.fromEntries(TAX.map(([k]) => [k, list(v.tax[k])])),
+        tag_taxonomy: v.tax,
       };
       if (uc) await api.put(`/api/use-cases/${uc.id}`, { ...body, key: uc.key }, { silent: true });
       else await api.post(`/api/departments/${dept}/use-cases`, { ...body, key: v.name }, { silent: true });
@@ -55,16 +58,18 @@ export default function UseCaseEditor({ dept, uc, agents, onClose, onSaved }) {
           </select>
         </div>
         <div className="form-wide-2"><label>Description</label><input value={v.description} onChange={(e) => set('description', e.target.value)} placeholder="Who we call and what a win looks like" /></div>
-        <div><label>Priority (1 = first)</label><input type="number" min={1} max={9} value={v.priority} onChange={(e) => set('priority', e.target.value)} /></div>
+        <div><label>Priority</label><OptionSelect value={Number(v.priority)} options={PRIORITY} onChange={(x) => set('priority', x)} /></div>
         <div><label>Colour</label><input type="color" value={v.color} onChange={(e) => set('color', e.target.value)} /></div>
         <div className="form-wide-2"><label><input type="checkbox" checked={v.active} onChange={(e) => set('active', e.target.checked)} /> Active</label></div>
         <div className="form-wide-2 page-hint" style={{ marginTop: 0 }}>
-          Tag taxonomy: comma-separated, must match the agent's extraction tags exactly. good + soft go to an RM as a hand-off; retry is redialled; final is never called again for this use case; DNC is blocked everywhere.
+          Pick the tags the default agent returns (count = calls so far). A tag can sit in one list only. Good + soft go to an RM as a hand-off; retry is redialled; final is never called again for this use case; DNC is blocked everywhere.
+          {!v.default_agent_id && ' Choose the default agent first to see its tags.'}
         </div>
         {TAX.map(([k, label]) => (
           <div key={k}>
             <label>{label}</label>
-            <input value={v.tax[k]} onChange={(e) => set('tax', { ...v.tax, [k]: e.target.value })} />
+            <TagPicker options={tagOptions} value={v.tax[k]} onChange={(x) => set('tax', { ...v.tax, [k]: x })}
+              blocked={TAX.filter(([o]) => o !== k).flatMap(([o]) => v.tax[o])} />
           </div>
         ))}
       </div>

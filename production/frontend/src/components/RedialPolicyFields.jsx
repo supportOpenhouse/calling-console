@@ -1,3 +1,7 @@
+import { OptionSelect, minutesLabel } from './Pickers.jsx';
+
+const MAX_ATTEMPTS = [1, 2, 3, 4, 5, 6, 7, 8].map((x) => [x, x === 1 ? '1 attempt' : `${x} attempts`]);
+const GAP = [15, 30, 60, 120, 180, 240, 360, 720, 1440].map((m) => [m, minutesLabel(m)]);
 const OUTCOMES = [
   ['NOT_PICKED', 'Not picked / busy', 'rang out, declined, busy'],
   ['CARRIER_BLOCKED', 'Carrier blocked', 'code 3010, rotate the number'],
@@ -17,8 +21,8 @@ export default function RedialPolicyFields({ value, onChange, numbers }) {
       <div className="form-wide-2">
         <label><input type="checkbox" checked={value.auto_redial} onChange={(e) => set('auto_redial', e.target.checked)} /> Auto-redial (the sync job opens the next round by itself)</label>
       </div>
-      <div><label>Max attempts per lead</label><input type="number" min={1} max={8} value={value.max_attempts} onChange={(e) => set('max_attempts', Number(e.target.value))} /></div>
-      <div><label>Minimum gap between attempts (minutes)</label><input type="number" min={15} step={15} value={value.gap_minutes} onChange={(e) => set('gap_minutes', Number(e.target.value))} /></div>
+      <div><label>Max attempts per lead</label><OptionSelect value={value.max_attempts} options={MAX_ATTEMPTS} format={(x) => `${x} attempts`} onChange={(x) => set('max_attempts', x)} /></div>
+      <div><label>Minimum gap between attempts</label><OptionSelect value={value.gap_minutes} options={GAP} format={minutesLabel} onChange={(x) => set('gap_minutes', x)} /></div>
       <div><label>Calling window start (IST)</label><input type="time" value={value.window_start} onChange={(e) => set('window_start', e.target.value)} /></div>
       <div><label>Calling window end (IST)</label><input type="time" value={value.window_end} onChange={(e) => set('window_end', e.target.value)} /></div>
       <div>

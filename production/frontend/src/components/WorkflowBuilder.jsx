@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api/client.js';
+import { useFetch } from '../api/useFetch.js';
+import { ATTEMPTS, CAP, DELAY_HOURS, EVERY_MINUTES, OptionSelect, PRIORITY, REDIAL_AFTER, TagPicker, minutesLabel } from './Pickers.jsx';
 import { Card } from './ui.jsx';
 import RedialPolicyFields from './RedialPolicyFields.jsx';
 
@@ -19,8 +21,6 @@ const TRIGGERS = [
   ['AFTER_STEP', 'Follow-up step after another workflow'],
 ];
 const toggleIn = (arr, x) => ((arr || []).includes(x) ? arr.filter((y) => y !== x) : [...(arr || []), x]);
-const csv = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
-const num = (s) => (s === '' ? undefined : Number(s));
 
 // Which dataset column feeds an agent variable (shortened names, same hints as the old console).
 function guessCol(v, cols) {
@@ -76,6 +76,13 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const isStep = trigger.type === 'AFTER_STEP';
+  const tagsQ = useFetch(agentId ? `/api/agents/${agentId}/tags` : null);
+  // the agent's tags, plus every tag of the chosen use case
+  const tagOptions = useMemo(() => {
+    const seen = new Map((tagsQ.data?.tags ?? []).map((t) => [t.tag, t]));
+    Object.values(uc?.tag_taxonomy ?? {}).flat().forEach((t) => { if (!seen.has(t)) seen.set(t, { tag: t, n: 0 }); });
+    return [...seen.values()];
+  }, [tagsQ.data, uc]);
   const noDays = trigger.type === 'SCHEDULE' && !trigger.every_minutes && !trigger.days?.length;
   // A follow-up step with no tag and no outcome would follow up every call of its parent: the backend refuses it.
   const noMatch = isStep && !trigger.when_tags?.length && !trigger.when_outcomes?.length;
@@ -197,8 +204,9 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
                 </div>
               </div>
               <div><label>Time (IST)</label><input type="time" value={trigger.time ?? ''} disabled={!!trigger.every_minutes} onChange={(e) => setTrigger({ ...trigger, time: e.target.value })} /></div>
-              <div><label>Or every N minutes (empty = use the time)</label>
-                <input type="number" min={1} value={trigger.every_minutes ?? ''} onChange={(e) => setTrigger({ ...trigger, every_minutes: num(e.target.value) })} />
+              <div><label>Or repeat</label>
+                <OptionSelect value={trigger.every_minutes} emptyLabel="once a day, at the time" options={EVERY_MINUTES} format={(m) => `every ${minutesLabel(m)}`}
+                  onChange={(x) => setTrigger({ ...trigger, every_minutes: x })} />
               </div>
               {noDays && <div className="form-wide-2 page-hint" style={{ marginTop: 0 }}>No days selected = every day.</div>}
               <div className="form-wide-2 page-hint" style={{ marginTop: 0 }}>Each run takes whatever the segment selects at that moment (e.g. never called keeps draining the list day by day) and lands on the calendar at the next free slot.</div>
@@ -215,9 +223,11 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
                   {data.parents.filter((p) => p.id !== editId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
-              <div><label>Delay (hours)</label><input type="number" min={1} value={trigger.delay_hours ?? ''} onChange={(e) => setTrigger({ ...trigger, delay_hours: num(e.target.value) })} /></div>
+              <div><label>Wait</label>
+                <OptionSelect value={trigger.delay_hours} options={DELAY_HOURS} format={(h) => minutesLabel(h * 60)}
+                  onChange={(x) => setTrigger({ ...trigger, delay_hours: x })} /></div>
               <div className="form-wide-2"><label>Only leads whose previous call was tagged</label>
-                <input value={(trigger.when_tags ?? []).join(', ')} onChange={(e) => setTrigger({ ...trigger, when_tags: csv(e.target.value) })} placeholder="qualified, qualified_no_price" />
+                <TagPicker options={tagOptions} value={trigger.when_tags} onChange={(x) => setTrigger({ ...trigger, when_tags: x })} />
               </div>
               {noMatch && <div className="form-wide-2 modal-error" style={{ marginTop: 0 }}>Name at least one tag: a step with none would follow up every call of the workflow it follows.</div>}
               <div className="form-wide-2 page-hint" style={{ marginTop: 0 }}>The step reuses the parent lead's details, so no dataset is needed.</div>
@@ -239,8 +249,8 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
                 <Chips label="Cities" items={facets.cities} selected={segment.cities} onToggle={(v) => setSeg({ cities: toggleIn(segment.cities, v) })} />
                 <Chips label="Societies" items={facets.societies.slice(0, 30)} selected={segment.societies} onToggle={(v) => setSeg({ societies: toggleIn(segment.societies, v) })} />
                 <div><label><input type="checkbox" checked={Boolean(segment.never_called)} onChange={(e) => setSeg({ never_called: e.target.checked })} /> Never called only</label></div>
-                <div><label>Max attempts so far</label><input type="number" min={0} value={segment.max_attempts ?? ''} placeholder="any" onChange={(e) => setSeg({ max_attempts: num(e.target.value) })} /></div>
-                <div><label>Cap per run</label><input type="number" min={1} value={segment.limit ?? ''} placeholder="all" onChange={(e) => setSeg({ limit: num(e.target.value) })} /></div>
+                <div><label>Called so far</label><OptionSelect value={segment.max_attempts} emptyLabel="any number of times" options={ATTEMPTS} format={(n) => `at most ${n}`} onChange={(x) => setSeg({ max_attempts: x })} /></div>
+                <div><label>Cap per run</label><OptionSelect value={segment.limit} emptyLabel="no cap (up to 5,000)" options={CAP} format={(n) => `${n} people`} onChange={(x) => setSeg({ limit: x })} /></div>
                 {facets.tags.length > 0 && <Chips label="Last tag" items={facets.tags} selected={segment.last_tag_in} onToggle={(v) => setSeg({ last_tag_in: toggleIn(segment.last_tag_in, v) })} />}
               </div>
             )}
@@ -286,8 +296,7 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
                   </div>
                 </div>
                 <div><label>or tag is one of</label>
-                  <input value={(r.when.tags ?? []).join(', ')} placeholder="qualified, callback_requested"
-                    onChange={(e) => patchRule(i, (x) => ({ ...x, when: { ...x.when, tags: csv(e.target.value) } }))} />
+                  <TagPicker options={tagOptions} value={r.when.tags} onChange={(t) => patchRule(i, (x) => ({ ...x, when: { ...x.when, tags: t } }))} />
                 </div>
               </div>
               <div style={{ marginTop: 10 }}>
@@ -298,8 +307,8 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
                       {ACTIONS.find(([t]) => t === a.type)[1]}
                       {a.type === 'whatsapp' && <input style={{ width: 130, padding: '2px 8px' }} placeholder="template" value={a.template}
                         onChange={(e) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? { ...y, template: e.target.value } : y)) }))} />}
-                      {a.type === 'redial' && <><input type="number" min={1} style={{ width: 80, padding: '2px 8px' }} value={a.after_minutes}
-                        onChange={(e) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? { ...y, after_minutes: Number(e.target.value) } : y)) }))} /> min</>}
+                      {a.type === 'redial' && <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>after <OptionSelect value={a.after_minutes} options={REDIAL_AFTER} format={minutesLabel}
+                        onChange={(v) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? { ...y, after_minutes: v } : y)) }))} /></span>}
                       <button type="button" className="modal-close" style={{ fontSize: 16 }} aria-label="Remove action"
                         onClick={() => patchRule(i, (x) => ({ ...x, actions: x.actions.filter((_, m) => m !== k) }))}>×</button>
                     </span>
@@ -324,7 +333,7 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], o
 
       <aside className="card-block" style={{ position: 'sticky', top: 16 }}>
         <h3>Save</h3>
-        <div style={{ marginBottom: 12 }}><label>Priority (1 = first on the calendar)</label><input type="number" min={1} max={9} value={priority} onChange={(e) => setPriority(e.target.value)} /></div>
+        <div style={{ marginBottom: 12 }}><label>Priority on the calendar</label><OptionSelect value={Number(priority)} options={PRIORITY} onChange={setPriority} /></div>
         <div style={{ marginBottom: 12 }}><label><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active (triggers may fire)</label></div>
         <div className="muted" style={{ marginBottom: 12, display: 'grid', gap: 3 }}>
           <div>Use case: {uc?.name}</div>

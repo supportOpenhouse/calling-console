@@ -261,6 +261,8 @@ label { display: block; font-size: 12px; font-weight: 600; color: var(--text-2);
 .sidebar-foot { border-top: 1px solid var(--sidebar-border); padding-top: 12px; margin-top: 4px; }
 .sidebar-user { display: flex; align-items: center; gap: 10px; padding: 6px 8px; width: 100%; background: transparent; border: 0; cursor: pointer; border-radius: var(--r-sm); text-align: left; transition: background var(--t); }
 .sidebar-user:hover { background: var(--sidebar-hover, rgba(255,255,255,0.06)); }
+a.sidebar-user { text-decoration: none; }
+.sidebar-user.active { background: var(--brand-soft); }
 .sidebar-user .avatar { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; font-weight: 700; font-size: 12px; background: var(--brand); color: #fff; flex-shrink: 0; }
 .sidebar-user .su-name { font-size: 13px; font-weight: 600; color: var(--sidebar-fg-strong); line-height: 1.2; white-space: nowrap; }
 .sidebar-user .su-role { font-size: 11px; color: var(--sidebar-fg-dim); text-transform: capitalize; }
@@ -593,8 +595,8 @@ a.bar-row:hover { opacity: .8; }
 /* Agents + Integrations */
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
 /* Agent page: the left column stays put once its end is reached while the right column scrolls on. */
-.two-col.sticky-left > :first-child { position: sticky; top: 0; max-height: calc(100vh - 140px); overflow-y: auto; }
-@media (max-width: 900px) { .two-col.sticky-left > :first-child { position: static; max-height: none; } }
+.two-col.sticky-left > :first-child { position: sticky; } /* top set by useStickToEnd */
+@media (max-width: 900px) { .two-col.sticky-left > :first-child { position: static; } }
 /* a wide table never spills out of its card */
 .card-block { min-width: 0; overflow-x: auto; }
 @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }

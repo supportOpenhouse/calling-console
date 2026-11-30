@@ -31,6 +31,12 @@ def _check_taxonomy(tx) -> dict:
     if not isinstance(tx, dict) or set(tx) != set(_TAXONOMY_KEYS) or not all(
             isinstance(tx[k], list) and all(isinstance(t, str) for t in tx[k]) for k in _TAXONOMY_KEYS):
         raise bad_request("tag_taxonomy needs exactly the lists: " + ", ".join(_TAXONOMY_KEYS))
+    seen: dict[str, str] = {}
+    for k in _TAXONOMY_KEYS:
+        for t in tx[k]:
+            if t.lower() in seen and seen[t.lower()] != k:
+                raise bad_request(f"tag {t!r} is in both {seen[t.lower()]} and {k}: a tag can be in one list only")
+            seen[t.lower()] = k
     return tx
 
 

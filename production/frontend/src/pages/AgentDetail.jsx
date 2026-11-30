@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useFetch } from '../api/useFetch.js';
@@ -13,8 +13,28 @@ export default function AgentDetail() {
   return <AgentDetailFor key={id} id={id} />;
 }
 
+// Sticky column that scrolls with the page until its own end is on screen, then stays (a taller-than-screen card is
+// never cut off): top = screen height - column height (never above 0), kept current as either changes.
+function useStickToEnd() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    const scroller = el?.closest('.main');
+    if (!el || !scroller) return undefined;
+    const pad = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+    const place = () => { el.style.top = `${Math.min(0, scroller.clientHeight - pad * 2 - el.offsetHeight)}px`; };
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    ro.observe(scroller);
+    place();
+    return () => ro.disconnect();
+  });
+  return ref;
+}
+
 function AgentDetailFor({ id }) {
   const { user } = useAuth();
+  const leftRef = useStickToEnd();
   const q = useFetch(`/api/agents/${id}`);
   const nums = useFetch('/api/numbers');
   if (!q.data || !nums.data) {
@@ -39,7 +59,7 @@ function AgentDetailFor({ id }) {
         sub={<>{a.vertical === 'BOTH' ? 'both' : a.vertical.toLowerCase()} · <span className="mono">{a.bolna_agent_id}</span> · synced {fmtIST(a.last_synced_at)}</>}
         actions={<Link to="/agents" className="btn-ghost">← Agents</Link>} />
       <div className="two-col sticky-left">
-        <div>
+        <div ref={leftRef}>
           <Card title="System prompt" action={isOwner ? <span className="muted">Changes go live on the next call</span> : null}>
             {!cfg ? <div className="muted">{notSynced}</div> : isOwner
               ? <PromptEditor agent={a} onSaved={q.reload} />
