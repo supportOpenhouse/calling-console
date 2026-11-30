@@ -31,7 +31,7 @@ from psycopg2.extras import Json
 
 from .. import config
 from ..db import get_conn
-from . import bolna, di_push, kb_societies, redial, scheduler, storage, workflows
+from . import bolna, cp_enrich, di_push, kb_societies, redial, scheduler, storage, workflows
 from .audit import audit
 from .classify import (
     DNC_TAGS, TERMINAL_STATUSES, _parse_utc, classify_execution, is_terminal_status, lead_status_for, normalize_phone,
@@ -44,6 +44,8 @@ log = logging.getLogger("sync")
 
 LOCK_KEY = 42100001
 KB_LOCK_KEY = 42100002  # the daily society knowledge base (run_kb_refresh): never blocks the sync
+CP_LOCK_KEY = 42100003  # per-CP call variables (run_cp_enrich)
+CP_ENRICH = "cpEnrich"  # the last run: {started_at, finished_at, ...counts or error}
 SYNC_SECONDS = 300
 # The quick pull between syncs (run_quick): every agent, newest first, back to QUICK_LOOKBACK (the 240 s call cap
 # plus the extraction lag; anything later is caught by the 5-minute sync's 45-minute overlap). Bolna answers a page
@@ -1060,6 +1062,43 @@ def run_kb_refresh() -> dict | None:
             conn.close()
 
 
+def run_cp_enrich() -> dict | None:
+    """cp_enrich.enrich every cp_enrich.EVERY when DEMAND_CRM_DATABASE_URL is set, under its own lock; else None.
+    It only writes this database (no Bolna call), so it also runs on a fresh deploy without a manual first run."""
+    if not config.DEMAND_CRM_DATABASE_URL:
+        return None
+    conn = get_conn()
+    try:
+        last = get_setting(conn, CP_ENRICH)
+    finally:
+        conn.close()
+    if last and _utcnow() - _parse_utc(last["started_at"]) < cp_enrich.EVERY:
+        return None
+    with sync_lock(CP_LOCK_KEY) as got:
+        if not got:
+            return None
+        conn = get_conn()
+        try:
+            now = _utcnow()
+            last = get_setting(conn, CP_ENRICH)
+            if last and now - _parse_utc(last["started_at"]) < cp_enrich.EVERY:
+                return None
+            report = {"started_at": _iso(now)}
+            try:
+                report.update(cp_enrich.enrich(conn, now))
+                conn.commit()
+            except Exception as err:
+                conn.rollback()
+                log.exception("CP enrichment failed")
+                report["error"] = _msg(err)
+            report["finished_at"] = _iso(_utcnow())
+            set_setting(conn, CP_ENRICH, report)
+            conn.commit()
+            return report
+        finally:
+            conn.close()
+
+
 def is_sync_due(now: datetime, last_report: dict | None) -> bool:
     """True when no 5-minute sync has started in the last SYNC_SECONDS (any worker's, or "Sync now")."""
     return last_report is None or now - _parse_utc(last_report["started_at"]) >= timedelta(seconds=SYNC_SECONDS)
@@ -1098,6 +1137,9 @@ def _tick() -> None:
     kb = run_kb_refresh()
     if kb and "error" in kb:
         log.warning("society knowledge base: %s", kb["error"])
+    cp = run_cp_enrich()
+    if cp and "error" in cp:
+        log.warning("CP enrichment: %s", cp["error"])
 
 
 def _loop():

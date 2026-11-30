@@ -50,6 +50,9 @@ DI_AI_CALLS_TOKEN = os.environ.get("DI_AI_CALLS_TOKEN", "")
 # Unset = no refresh.
 PROPERTIES_DATABASE_URL = os.environ.get("PROPERTIES_DATABASE_URL", "")
 
+# Demand CRM, read-only: per-CP call variables on the Demand CP dataset (services/cp_enrich.py). Unset = off.
+DEMAND_CRM_DATABASE_URL = os.environ.get("DEMAND_CRM_DATABASE_URL", "")
+
 # Interakt (WhatsApp)
 INTERAKT_API_KEY = os.environ.get("INTERAKT_API_KEY", "")
 INTERAKT_FROM = os.environ.get("INTERAKT_FROM", "")

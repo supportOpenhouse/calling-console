@@ -60,7 +60,9 @@ def upsert_dataset_rows(conn, dataset_id: str, rows: list[dict], hints: dict | N
                       (r.get(seg_col) or None) if seg_col else None))
     sql = (
         "INSERT INTO dataset_lead (dataset_id, phone, name, data, city, society, segment) VALUES %s "
-        "ON CONFLICT (dataset_id, phone) DO UPDATE SET data = excluded.data, "
+        # crm_* columns are computed by the console (cp_enrich), not sent by the source: a re-push keeps them
+        "ON CONFLICT (dataset_id, phone) DO UPDATE SET data = excluded.data || coalesce((SELECT jsonb_object_agg(e.key, e.value) "
+        "FROM jsonb_each(dataset_lead.data) e WHERE e.key LIKE 'crm\\_%%'), '{}'::jsonb), "
         "name = coalesce(excluded.name, dataset_lead.name), city = coalesce(excluded.city, dataset_lead.city), "
         "society = coalesce(excluded.society, dataset_lead.society), segment = coalesce(excluded.segment, dataset_lead.segment) "
         "RETURNING (xmax = 0) AS added"

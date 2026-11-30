@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+from datetime import datetime, timezone
 from zipfile import BadZipFile
 
 import requests
@@ -9,6 +10,7 @@ from flask import Blueprint, g, jsonify, request
 from psycopg2.extras import Json
 
 from ..db import get_conn
+from ..services import cp_enrich
 from ..services import datasets as svc
 from ..services import rbac
 from ..services.audit import audit
@@ -47,8 +49,11 @@ def _import_upload(conn, dataset_id: str, file) -> dict:
 
 def _pull(conn, dataset: dict) -> dict:
     try:
+        if (dataset.get("source_config") or {}).get("kind") == cp_enrich.SOURCE_KIND:
+            # ponytail: not under the CP lock; a concurrent hourly run writes the same rows
+            return cp_enrich.enrich(conn, datetime.now(timezone.utc), dataset)
         return svc.pull_dataset_from_source(conn, dataset)
-    except (ValueError, requests.RequestException) as e:
+    except (ValueError, requests.RequestException, RuntimeError) as e:
         conn.rollback()
         raise bad_request(str(e))
 
