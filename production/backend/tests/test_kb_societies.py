@@ -26,10 +26,11 @@ def pdf_text(pdf: bytes) -> list[str]:
 
 def test_build_lines_tags_every_society_and_drops_extras_now_in_master():
     lines, counts = kb.build_lines(MASTER, EXTRAS, NOW)
-    assert counts == {"active": 2, "inactive": 1, "not_in_master": 1}  # the 2nd extra is DLF Park Place: dropped
-    assert "Updated 28 Nov 2026 from the society master: 2 active, 1 inactive, 1 not in master." in lines
+    assert counts == {"active": 2, "inactive": 2, "not_in_master": 1}  # the 2nd extra is DLF Park Place: dropped
+    assert "Updated 28 Nov 2026 from the society master: 2 active, 2 inactive." in lines
+    assert not any("not in master" in l for l in lines)
     body = [l for l in lines[4:] if l]
-    assert body == ["Delhi / South Delhi: DLF Kings Court (Greater Kailash 2) [not in master]",
+    assert body == ["Delhi / South Delhi: DLF Kings Court (Greater Kailash 2) [inactive]",
                     "Gurgaon / Dwarka Exp: ROF Alante (Sector 108) [inactive]",
                     "Gurgaon / Golf Course Road: DLF Park Place (Sector 54) [active]",
                     "Gurgaon / Sohna Road: Ardee City [active]"]
@@ -100,7 +101,8 @@ def test_refresh_uploads_switches_every_agent_then_deletes_the_old(world, monkey
     assert not [c for c in world["stub"].calls if c == ("delete_knowledgebase", ("other",))]
     assert set(world["copies"]) == {world["new"]["rag_id"]}
     assert r["agents"] == ["JMD Seller", "CP"] and r["deleted"] == ["old"] and r["vector_id"] == NEW_V
-    assert r["societies"] == {"active": 2, "inactive": 1, "not_in_master": kb.build_lines(MASTER, kb.json.loads(kb.EXTRA.read_text())["societies"], NOW)[1]["not_in_master"]}
+    extra = kb.build_lines(MASTER, kb.json.loads(kb.EXTRA.read_text())["societies"], NOW)[1]["not_in_master"]
+    assert r["societies"] == {"active": 2, "inactive": 1 + extra, "not_in_master": extra}
 
 
 def test_refresh_stops_when_the_agent_put_changes_anything_else(world, monkeypatch):

@@ -129,7 +129,7 @@ function SocietyList({ owner, onDone }) {
       <>
         {last.error
           ? <div style={{ color: 'var(--red)' }}>Failed {fmtIST(last.finished_at)}: {last.error}</div>
-          : <div>Updated {fmtIST(last.finished_at)} · {c.active.toLocaleString('en-IN')} active · {c.inactive} inactive · {c.not_in_master} not in master · agents: {last.agents.join(', ') || 'none'}</div>}
+          : <div>Updated {fmtIST(last.finished_at)} · {c.active.toLocaleString('en-IN')} active · {c.inactive} inactive ({c.not_in_master} not in master) · agents: {last.agents.join(', ') || 'none'}</div>}
         <div className="muted">
           {last.last_ok_at ? `Last good build ${fmtIST(last.last_ok_at)} · daily after 03:00 IST` : 'Not built yet: the daily run starts after one good Refresh now'}
         </div>

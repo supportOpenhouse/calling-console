@@ -1,6 +1,7 @@
 """The society list knowledge base, rebuilt daily (sync.run_kb_refresh): every master_societies row (Properties DB,
 read-only) tagged [active] / [inactive], plus the societies only in the original hand-made PDF
-(data/kb_societies_extra.json) tagged [not in master], as one PDF named FILE_NAME.
+(data/kb_societies_extra.json) also tagged [inactive] (user, 2026-11-30: not in master = not worked on), as one PDF
+named FILE_NAME.
 
 Bolna cannot update a knowledge base, so `refresh` uploads the new PDF as a new one, waits until Bolna has processed
 it, switches every agent whose config points at an older FILE_NAME knowledge base (llm_config.rag_config ...
@@ -55,7 +56,7 @@ def build_lines(master: list[dict], extras: list[dict], now: datetime) -> tuple[
     """The PDF's text: title, legend, then one paragraph per City / Micro market (as the original PDF).
     Extras whose name is now in master are dropped. Returns (lines, counts)."""
     groups: dict[tuple[str, str], list[str]] = {}
-    counts = {"active": 0, "inactive": 0, "not_in_master": 0}
+    counts = {"active": 0, "inactive": 0, "not_in_master": 0}  # not_in_master: of the inactive, those only in extras
     for m in master:
         tag = "active" if m["active"] else "inactive"
         counts[tag] += 1
@@ -65,16 +66,17 @@ def build_lines(master: list[dict], extras: list[dict], now: datetime) -> tuple[
     for e in extras:
         if name_key(e["text"]) in known:
             continue
+        counts["inactive"] += 1
         counts["not_in_master"] += 1
-        groups.setdefault((e["city"], e["micro_market"]), []).append(f"{e['text']} [not in master]")
+        groups.setdefault((e["city"], e["micro_market"]), []).append(f"{e['text']} [inactive]")
     lines = [
         "NCR Society Location List (JMD Associates / Openhouse)",
         "Each line: City / Micro market: Society name (sector or locality) [status]; next society (sector) [status]; ... "
         "Use this to find a society's sector, micro market and city when an owner names it.",
         "Status: [active] = Openhouse is working in this society now; [inactive] = Openhouse is not working in this "
-        "society now; [not in master] = not in Openhouse's society master list.",
+        "society now. A society not in this list is not one Openhouse works in.",
         f"Updated {now.astimezone(IST):%d %b %Y} from the society master: {counts['active']} active, "
-        f"{counts['inactive']} inactive, {counts['not_in_master']} not in master.",
+        f"{counts['inactive']} inactive.",
         "",
     ]
     for (city, mm), items in sorted(groups.items(), key=lambda g: (g[0][0].lower(), g[0][1].lower())):
