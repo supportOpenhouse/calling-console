@@ -53,10 +53,16 @@ QUICK_LOOKBACK = timedelta(minutes=15)
 QUICK_PAGE_SIZE = 20
 QUICK_MAX_PAGES = 5
 LAST_PULL = "lastPullAt"  # when the last quick pull reached Bolna for every agent (ISO UTC)
-# The society knowledge base: the last run ({started_at, finished_at, last_ok_at, ...result or error}, running_since
-# while one runs) and a manual "Refresh now" ({by, at}).
+# The knowledge-base lists (kb_societies.SPECS): per list, the last run ({started_at, finished_at, last_ok_at,
+# ...result or error}, running_since while one runs) and a manual "Refresh now" ({by, at}). The society list keeps
+# its first names.
 KB_REFRESH = "kbSocietiesRefresh"
 KB_REQUESTED = "kbSocietiesRequested"
+
+
+def kb_keys(key: str) -> tuple[str, str]:
+    """(last-run setting, requested setting) of a list."""
+    return (KB_REFRESH, KB_REQUESTED) if key == "societies" else (f"kbRefresh:{key}", f"kbRequested:{key}")
 FULL_SYNC_HOUR_IST = 3  # the first tick after 03:00 IST each night is a full sync
 PAGE_SIZE = 50
 MAX_PAGES = 40  # per agent and run, normal and full
@@ -989,50 +995,63 @@ def run_quick() -> dict | None:
             conn.close()
 
 
-def kb_refresh_due(now: datetime, last: dict | None) -> bool:
-    """Daily, from FULL_SYNC_HOUR_IST, once an earlier run has succeeded: the first run is always "Refresh now"
-    (watched), so a deploy never starts switching agents on its own."""
+def kb_refresh_due(now: datetime, last: dict | None, every_hours: int | None = None) -> bool:
+    """Once an earlier run has succeeded (the first run is always "Refresh now", watched, so a deploy never starts
+    switching agents on its own): every `every_hours` since the last run, or daily from FULL_SYNC_HOUR_IST."""
     if not last or not last.get("last_ok_at"):
         return False
+    started = _parse_utc(last["started_at"])
+    if every_hours:
+        return now - started >= timedelta(hours=every_hours)
     ist = now.astimezone(IST)
-    return ist.hour >= FULL_SYNC_HOUR_IST and _parse_utc(last["started_at"]).astimezone(IST).date() < ist.date()
+    return ist.hour >= FULL_SYNC_HOUR_IST and started.astimezone(IST).date() < ist.date()
 
 
 def run_kb_refresh() -> dict | None:
-    """kb_societies.refresh under its own lock when requested (KB_REQUESTED) or due (kb_refresh_due), and
-    PROPERTIES_DATABASE_URL is set; else None. The result (or error) is saved as KB_REFRESH and audited. A failed
-    run is not retried until the next day or the next "Refresh now"."""
+    """The first knowledge-base list (kb_societies.SPECS order) that is requested or due, under its own lock, when
+    PROPERTIES_DATABASE_URL is set; else None. One list per tick. The result (or error) is saved in the list's
+    settings (kb_keys) and audited. A failed run waits for its next due time or the next "Refresh now"."""
     if not config.PROPERTIES_DATABASE_URL:
         return None
+
+    def pick(conn, now):
+        for spec in kb_societies.SPECS.values():
+            k_last, k_req = kb_keys(spec.key)
+            last, requested = get_setting(conn, k_last), get_setting(conn, k_req)
+            if requested or kb_refresh_due(now, last, spec.every_hours):
+                return spec, last, requested
+        return None
+
     conn = get_conn()  # checked first on the pool: the lock opens a connection, and this runs every tick
     try:
-        last, requested = get_setting(conn, KB_REFRESH), get_setting(conn, KB_REQUESTED)
+        if not pick(conn, _utcnow()):
+            return None
     finally:
         conn.close()
-    if not requested and not kb_refresh_due(_utcnow(), last):
-        return None
     with sync_lock(KB_LOCK_KEY) as got:
         if not got:
             return None
         conn = get_conn()
         try:
             now = _utcnow()
-            last, requested = get_setting(conn, KB_REFRESH), get_setting(conn, KB_REQUESTED)  # again, under the lock
-            if not requested and not kb_refresh_due(now, last):
+            chosen = pick(conn, now)  # again, under the lock
+            if not chosen:
                 return None
-            set_setting(conn, KB_REQUESTED, None)
-            set_setting(conn, KB_REFRESH, {**(last or {}), "running_since": _iso(now)})
+            spec, last, requested = chosen
+            k_last, k_req = kb_keys(spec.key)
+            set_setting(conn, k_req, None)
+            set_setting(conn, k_last, {**(last or {}), "running_since": _iso(now)})
             conn.commit()
-            report = {"started_at": _iso(now), "requested_by": (requested or {}).get("by"),
+            report = {"list": spec.key, "started_at": _iso(now), "requested_by": (requested or {}).get("by"),
                       "last_ok_at": (last or {}).get("last_ok_at")}
             try:
-                report.update(kb_societies.refresh(now))
+                report.update(kb_societies.refresh_list(spec, now))
                 report["last_ok_at"] = report["started_at"]
             except Exception as err:
-                log.exception("society knowledge base refresh failed")
+                log.exception("knowledge base %s refresh failed", spec.key)
                 report["error"] = _msg(err)
             report["finished_at"] = _iso(_utcnow())
-            set_setting(conn, KB_REFRESH, report)
+            set_setting(conn, k_last, report)
             audit(conn, (requested or {}).get("by"), "knowledgebase.refresh", "knowledgebase", report.get("rag_id"),
                   {k: v for k, v in report.items() if k != "requested_by"})
             conn.commit()

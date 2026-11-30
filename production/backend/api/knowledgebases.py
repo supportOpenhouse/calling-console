@@ -141,30 +141,40 @@ def knowledgebase_file(rag_id):
     return send_file(io.BytesIO(data), mimetype="application/pdf", download_name=name, as_attachment=False)
 
 
-@bp.get("/knowledgebases/societies")
+@bp.get("/knowledgebases/lists")
 @require_auth()
-def societies_status():
-    """The daily society list knowledge base: its last run (sync.KB_REFRESH) and a pending "Refresh now"."""
+def lists_status():
+    """The knowledge-base lists the console rebuilds (kb_societies.SPECS): schedule, target agents, last run
+    (sync.kb_keys) and a pending "Refresh now"."""
     conn = get_conn()
     try:
-        return jsonify({"enabled": bool(config.PROPERTIES_DATABASE_URL), "file_name": kb_societies.FILE_NAME,
-                        "last": get_setting(conn, sync_svc.KB_REFRESH),
-                        "requested": get_setting(conn, sync_svc.KB_REQUESTED)})
+        with conn.cursor() as cur:
+            cur.execute("SELECT bolna_agent_id, name FROM agent")
+            names = {r["bolna_agent_id"]: r["name"] for r in cur.fetchall()}
+        out = []
+        for spec in kb_societies.SPECS.values():
+            k_last, k_req = sync_svc.kb_keys(spec.key)
+            out.append({"key": spec.key, "title": spec.title, "file_name": spec.file_name,
+                        "every_hours": spec.every_hours, "agents": [names.get(a, a) for a in spec.agents],
+                        "last": get_setting(conn, k_last), "requested": get_setting(conn, k_req)})
+        return jsonify({"enabled": bool(config.PROPERTIES_DATABASE_URL), "items": out})
     finally:
         conn.close()
 
 
-@bp.post("/knowledgebases/societies/refresh")
+@bp.post("/knowledgebases/lists/<key>/refresh")
 @require_auth()
-def societies_refresh():
-    """Queue a rebuild now (the sync thread picks it up within seconds). The first run is always this one."""
+def list_refresh(key):
+    """Queue a rebuild of one list now (the sync thread picks it up within seconds). The first run is always this."""
     rbac.require(g.user, "owner", "SUPPLY")
+    if key not in kb_societies.SPECS:
+        raise bad_request("unknown list")
     if not config.PROPERTIES_DATABASE_URL:
-        raise ApiError(503, "PROPERTIES_DATABASE_URL is not set, so the society list can't be built")
+        raise ApiError(503, "PROPERTIES_DATABASE_URL is not set, so the list can't be built")
     conn = get_conn()
     try:
-        set_setting(conn, sync_svc.KB_REQUESTED, {"by": g.user["id"], "at": datetime.now(timezone.utc).isoformat()})
-        audit(conn, g.user["id"], "knowledgebase.refresh_requested", "knowledgebase", None, {})
+        set_setting(conn, sync_svc.kb_keys(key)[1], {"by": g.user["id"], "at": datetime.now(timezone.utc).isoformat()})
+        audit(conn, g.user["id"], "knowledgebase.refresh_requested", "knowledgebase", None, {"list": key})
         conn.commit()
     finally:
         conn.close()

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import dataclass
+from typing import Callable
 import re
 import textwrap
 from datetime import datetime
@@ -30,6 +32,8 @@ EXTRA = Path(__file__).resolve().parent.parent / "data" / "kb_societies_extra.js
 POLL_SECONDS = 5
 PROCESS_TIMEOUT = 600  # seconds Bolna gets to process the new PDF
 _OPTIONS = ("chunk_size", "similarity_top_k", "overlapping")  # copied from the knowledge base being replaced
+# a list's first upload (nothing to copy yet): the society list's settings
+FIRST_OPTIONS = {"chunk_size": 512, "similarity_top_k": 15, "overlapping": 20}
 _GENERIC = {"the", "apartment", "apartments", "society", "cghs", "and"}
 
 
@@ -39,17 +43,22 @@ def name_key(s: str) -> str:
     return " ".join(w for w in re.sub(r"[^a-z0-9]+", " ", s).split() if w not in _GENERIC)
 
 
-def fetch_master() -> list[dict]:
+def _properties_query(sql: str) -> list[dict]:
+    """A read-only query on the Properties DB."""
     if not config.PROPERTIES_DATABASE_URL:
         raise RuntimeError("PROPERTIES_DATABASE_URL is not set")
     src = psycopg2.connect(config.PROPERTIES_DATABASE_URL, cursor_factory=RealDictCursor)
     try:
         src.set_session(readonly=True)
         with src.cursor() as cur:
-            cur.execute("SELECT society_name, city, micro_market, locality, active FROM master_societies")
+            cur.execute(sql)
             return [dict(r) for r in cur.fetchall()]
     finally:
         src.close()
+
+
+def fetch_master() -> list[dict]:
+    return _properties_query("SELECT society_name, city, micro_market, locality, active FROM master_societies")
 
 
 def build_lines(master: list[dict], extras: list[dict], now: datetime) -> tuple[list[str], dict]:
@@ -161,13 +170,20 @@ def _comparable(agent: dict) -> dict:
     return a
 
 
-def switch_agent(agent_id: str, old: set[str], new: str) -> str:
+def switch_agent(agent_id: str, old: set[str], new: str, attach: bool = False) -> str:
     """Point one agent's knowledge base lists from `old` vector ids to `new` (a full PUT, as the prompt editor), then
-    read it back: anything else that changed raises. Returns the agent's name."""
+    read it back: anything else that changed raises. With `attach`, `new` is added to the agent's first vector_ids
+    list when it had none of `old` (raises when the agent has no knowledge-base slot). Returns the agent's name."""
     before = bolna.get_agent(agent_id)
     want = copy.deepcopy(before)
-    for ids in _vector_id_lists(want):
+    lists = _vector_id_lists(want)
+    for ids in lists:
         ids[:] = list(dict.fromkeys(new if v in old else v for v in ids))
+    if attach and not any(new in ids for ids in lists):
+        if not lists:
+            raise RuntimeError(f"agent {before.get('agent_name') or agent_id} has no knowledge-base slot "
+                               "(llm_config.rag_config.vector_store.provider_config.vector_ids)")
+        lists[0].append(new)
     bolna.update_agent(agent_id, want)
     after = bolna.get_agent(agent_id)
     changed = _diff(_comparable(want), _comparable(after))
@@ -190,24 +206,40 @@ def wait_processed(rag_id: str) -> dict:
 
 
 def refresh(now: datetime) -> dict:
-    """Build, upload, switch the agents, delete the older ones. Returns {rag_id, vector_id, societies, agents,
-    deleted, kept}; raises on any failure (the agents then stay where they were)."""
-    old = [k for k in bolna.list_knowledgebases() if k.get("file_name") == FILE_NAME]
-    if not old:
-        raise RuntimeError(f"no {FILE_NAME} knowledge base in Bolna to replace")
-    model = max(old, key=lambda k: k.get("created_at") or "")
-    fields = {k: int(model[k]) for k in _OPTIONS if model.get(k) is not None}
-    if model.get("language_support"):
-        fields["language_support"] = model["language_support"]
-    lines, counts = build_lines(fetch_master(), json.loads(EXTRA.read_text())["societies"], now)
+    """The society list: refresh_list(SPECS['societies'], now)."""
+    return refresh_list(SPECS["societies"], now)
+
+
+def refresh_list(spec: "KbSpec", now: datetime) -> dict:
+    """Build `spec`'s PDF, upload it as a new knowledge base, switch every agent that used an older one (same file
+    name), attach it to `spec.agents`, then delete the older ones. Returns {rag_id, vector_id, counts, agents,
+    deleted, kept, pdf_bytes}; raises on any failure (the agents then stay where they were)."""
+    old = [k for k in bolna.list_knowledgebases() if k.get("file_name") == spec.file_name]
+    if not old and not spec.agents:
+        raise RuntimeError(f"no {spec.file_name} knowledge base in Bolna to replace")
+    if spec.agents:
+        known = {a["id"] for a in bolna.list_agents()}
+        missing = [a for a in spec.agents if a not in known]
+        if missing:
+            raise RuntimeError(f"target agent(s) not in Bolna: {', '.join(missing)}")
+    if old:
+        model = max(old, key=lambda k: k.get("created_at") or "")
+        fields = {k: int(model[k]) for k in _OPTIONS if model.get(k) is not None}
+        if model.get("language_support"):
+            fields["language_support"] = model["language_support"]
+    else:
+        fields = dict(FIRST_OPTIONS)
+    lines, counts = spec.build(now)
     pdf = render_pdf(lines)
-    created = bolna.create_knowledgebase(fields, (FILE_NAME, pdf))
+    created = bolna.create_knowledgebase(fields, (spec.file_name, pdf))
     kb = wait_processed(created["rag_id"])
     if storage.storage_enabled():
         storage.save_kb_pdf(kb["rag_id"], pdf)
     old_ids = {k["vector_id"] for k in old if k.get("vector_id")}
-    agents = [switch_agent(a["id"], old_ids, kb["vector_id"]) for a in agents_using(old_ids)]
-    still = [a["name"] for a in agents_using(old_ids)]
+    targets = {a["id"]: False for a in agents_using(old_ids)} if old_ids else {}
+    targets.update({a: True for a in spec.agents})
+    agents = [switch_agent(a, old_ids, kb["vector_id"], attach) for a, attach in targets.items()]
+    still = [a["name"] for a in agents_using(old_ids)] if old_ids else []
     deleted, kept = [], []
     for k in old:
         if still:
@@ -219,5 +251,104 @@ def refresh(now: datetime) -> dict:
         deleted.append(k["rag_id"])
     if still:
         raise RuntimeError(f"agents still on the old knowledge base after the switch: {', '.join(sorted(still))}")
-    return {"rag_id": kb["rag_id"], "vector_id": kb["vector_id"], "societies": counts, "agents": agents,
+    return {"rag_id": kb["rag_id"], "vector_id": kb["vector_id"], "counts": counts, "agents": agents,
             "deleted": deleted, "kept": kept, "pdf_bytes": len(pdf)}
+
+
+# ---------------------------------------------------------------- supply list (Supply Closure Tracker's properties)
+
+# Stage / status exactly as the Supply Closure Tracker computes them (supply-dashboard/public/helpers.js getStage /
+# getStatus, its source of truth); the columns are its `properties` table in the same Properties DB.
+_STAGES = (("listing_submitted_at", "Listed"), ("final_submitted_at", "Key Handover"),
+           ("cp_bill_submitted_at", "AMA Signed"), ("pending_request_submitted_at", "AMA Signed"),
+           ("ama_submitted_at", "AMA Req"), ("token_deal_submitted_at", "Token Transferred"),
+           ("token_submitted_at", "Token Requested"), ("visit_submitted_at", "Visit Completed"),
+           ("schedule_submitted_at", "Visit Scheduled"))
+_NONE = "—"
+_RANK = {_NONE: 0, "Visit Scheduled": 1, "Visit Completed": 2, "Followup": 3, "Future Prospect": 3,
+         "Negotiation": 4, "Token Requested": 5, "Token Transferred": 6, "AMA Req": 7, "AMA Signed": 9,
+         "Key Handover": 10, "Listed": 11}
+_TERMINAL = ("Dead - Legal", "Dead - Sold", "Dead - Not Interested", "Cancelled Post Token", "Duplicacy",
+             "OH Rejected", "Seller Rejected")
+SUPPLY_STATUSES = ("AMA Signed", "Key Handover", "Listed")  # flats closed with Openhouse (user, 2026-11-30)
+
+
+def supply_status(p: dict) -> str:
+    if p["is_dead"]:
+        return "Visit Cancelled"
+    auto = "Cancelled Post Token" if p["is_token_refunded"] else next((st for col, st in _STAGES if p[col]), _NONE)
+    manual = p["status_override"] or ""
+    if "Cancelled Post Token" in (auto, manual):
+        return "Cancelled Post Token"
+    if not manual:
+        return auto
+    if manual in _TERMINAL:
+        return manual
+    return manual if _RANK.get(manual, 0) >= _RANK.get(auto, 0) else auto
+
+
+def fetch_supply() -> list[dict]:
+    cols = ", ".join(c for c, _ in _STAGES)
+    return _properties_query(
+        f"SELECT uid, city, society_name, tower_no, unit_no, created_at, replicated, is_dead, is_token_refunded, "
+        f"status_override, {cols} FROM properties")
+
+
+def build_supply_lines(rows: list[dict], now: datetime) -> tuple[list[str], dict]:
+    """Rows marked replicated are skipped; per flat (society + tower + unit) the newest lead wins; only flats whose
+    status is in SUPPLY_STATUSES are listed, one paragraph per City / Society."""
+    newest: dict[tuple, dict] = {}
+    for r in rows:
+        if r["replicated"]:
+            continue
+        unit = (r["unit_no"] or "").strip().lower()
+        key = ((r["society_name"] or "").strip().lower(), (r["tower_no"] or "").strip().lower(), unit or r["uid"])
+        if key not in newest or (r["created_at"] or now) > (newest[key]["created_at"] or now):
+            newest[key] = r
+    groups: dict[tuple[str, str], list[str]] = {}
+    counts = {s: 0 for s in SUPPLY_STATUSES}
+    for r in newest.values():
+        st = supply_status(r)
+        if st not in SUPPLY_STATUSES:
+            continue
+        counts[st] += 1
+        tower, unit = (r["tower_no"] or "").strip(), (r["unit_no"] or "").strip()
+        flat = ", ".join(x for x in (f"Tower {tower}" if tower else "", f"Unit {unit}" if unit else "unit not recorded") if x)
+        groups.setdefault(((r["city"] or "").strip(), (r["society_name"] or "").strip()), []).append(f"{flat} [{st}]")
+    lines = [
+        "Openhouse Supply Flats (closed with Openhouse)",
+        "Each line: City / Society: Tower, Unit [status]; next flat ... Use this to know whether a flat an owner "
+        "mentions is already with Openhouse.",
+        "Status: [AMA Signed] = the owner has signed Openhouse's agreement; [Key Handover] = Openhouse holds the keys; "
+        "[Listed] = Openhouse has listed the flat for sale. A flat not in this list is not with Openhouse.",
+        f"Updated {now.astimezone(IST):%d %b %Y %H:%M} IST: " + ", ".join(f"{counts[s]} {s}" for s in SUPPLY_STATUSES) + ".",
+        "",
+    ]
+    for (city, soc), items in sorted(groups.items(), key=lambda g: (g[0][0].lower(), g[0][1].lower())):
+        lines += [f"{city} / {soc}: " + "; ".join(sorted(items, key=str.lower)), ""]
+    return lines, counts
+
+
+# ---------------------------------------------------------------- the lists
+
+@dataclass(frozen=True)
+class KbSpec:
+    key: str
+    title: str
+    file_name: str
+    build: Callable[[datetime], tuple[list[str], dict]]
+    agents: tuple[str, ...] = ()  # Bolna agent ids that must use this list (attached when missing)
+    every_hours: int | None = None  # None = daily from 03:00 IST
+
+
+SPECS: dict[str, KbSpec] = {
+    "societies": KbSpec("societies", "Society list", FILE_NAME,
+                        lambda now: build_lines(fetch_master(), json.loads(EXTRA.read_text())["societies"], now)),
+    "supply": KbSpec("supply", "Supply flats", "Openhouse_Supply_Flats.pdf",
+                     lambda now: build_supply_lines(fetch_supply(), now),
+                     agents=("8a0211b0-1979-4d80-824e-6e0ced2b8067",   # JMD Seller Qualification
+                             "9be784d2-354f-4326-a394-2db6165dbec6",   # JMD Seller - WhatsApp Form Follow-up
+                             "9e0be14d-22d6-459e-9dd3-793b13a8cb88",   # Openhouse Meta Supply Agent
+                             "8ef0b633-feee-40e0-8405-34211896d449"),  # Openhouse Home Loan - Pre-sanction
+                     every_hours=4),
+}

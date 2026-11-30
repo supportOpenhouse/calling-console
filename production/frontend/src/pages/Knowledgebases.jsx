@@ -82,7 +82,7 @@ export default function Knowledgebases() {
             {owner && <button type="button" className="btn-primary" onClick={() => setCreating(true)}>New knowledge base</button>}
           </span>
         )} />
-      <SocietyList owner={owner} onDone={q.reload} />
+      <KbLists owner={owner} onDone={q.reload} />
       <PageState loading={q.loading} error={q.error} onRetry={q.reload} />
       {q.data && (items.length
         ? <Card><Table cols={cols} rows={items.map((k) => ({ ...k, id: k.rag_id }))} /></Card>
@@ -93,56 +93,57 @@ export default function Knowledgebases() {
   );
 }
 
-// The daily society list knowledge base (master_societies tagged [active] / [inactive]); the backend rebuilds it,
-// switches the agents and deletes the old one. The first run is "Refresh now"; then daily after 03:00 IST.
-function SocietyList({ owner, onDone }) {
-  const s = useFetch('/api/knowledgebases/societies');
-  const [queued, setQueued] = useState(false);
-  const last = s.data?.last;
-  const busy = Boolean(s.data?.requested || last?.running_since);
+// The knowledge-base lists the backend rebuilds (society list, supply flats …): it uploads a new one, switches the
+// agents and deletes the old. The first run of each is "Refresh now"; then on its schedule.
+function KbLists({ owner, onDone }) {
+  const q = useFetch('/api/knowledgebases/lists');
+  const [queued, setQueued] = useState([]);
+  const items = q.data?.items ?? [];
+  const busy = items.some((l) => l.requested || l.last?.running_since);
 
   useEffect(() => {
-    if (!busy && !queued) return undefined;
-    const t = setInterval(s.reload, 5000);
+    if (!busy && !queued.length) return undefined;
+    const t = setInterval(q.reload, 5000);
     return () => clearInterval(t);
-  }, [busy, queued, s.reload]);
+  }, [busy, queued.length, q.reload]);
   useEffect(() => {
-    if (queued && s.data && !busy) { setQueued(false); onDone(); } // a queued run has finished
-  }, [queued, busy, s.data, onDone]);
+    if (queued.length && q.data && !busy) { setQueued([]); onDone(); } // queued runs have finished
+  }, [queued.length, busy, q.data, onDone]);
 
-  async function refresh() {
+  async function refresh(key) {
     try {
-      await api.post('/api/knowledgebases/societies/refresh', undefined, { toast: 'Queued · starts within a minute' });
-      setQueued(true);
-      s.reload();
+      await api.post(`/api/knowledgebases/lists/${key}/refresh`, undefined, { toast: 'Queued · starts within a minute' });
+      setQueued((x) => [...x, key]);
+      q.reload();
     } catch { /* api.post already toasted */ }
   }
 
-  const c = last?.societies;
-  let line;
-  if (!s.data) line = null;
-  else if (!s.data.enabled) line = <span className="muted">PROPERTIES_DATABASE_URL is not set on the server.</span>;
-  else if (busy) line = <span>{last?.running_since ? `Running since ${fmtIST(last.running_since)}` : 'Queued'}…</span>;
-  else if (!last) line = <span className="muted">Never built. Refresh now builds it once; after that it runs daily after 03:00 IST.</span>;
-  else {
-    line = (
+  if (!q.data) return <PageState loading={q.loading} error={q.error} onRetry={q.reload} />;
+  return items.map((l) => {
+    const last = l.last;
+    const running = Boolean(l.requested || last?.running_since);
+    const counts = last?.counts ?? last?.societies;
+    const schedule = l.every_hours ? `every ${l.every_hours} hours` : 'daily after 03:00 IST';
+    let line;
+    if (!q.data.enabled) line = <span className="muted">PROPERTIES_DATABASE_URL is not set on the server.</span>;
+    else if (running) line = <span>{last?.running_since ? `Running since ${fmtIST(last.running_since)}` : 'Queued'}…</span>;
+    else if (!last) line = <span className="muted">Never built. Refresh now builds it once; after that it runs {schedule}.</span>;
+    else line = (
       <>
         {last.error
           ? <div style={{ color: 'var(--red)' }}>Failed {fmtIST(last.finished_at)}: {last.error}</div>
-          : <div>Updated {fmtIST(last.finished_at)} · {c.active.toLocaleString('en-IN')} active · {c.inactive} inactive ({c.not_in_master} not in master) · agents: {last.agents.join(', ') || 'none'}</div>}
-        <div className="muted">
-          {last.last_ok_at ? `Last good build ${fmtIST(last.last_ok_at)} · daily after 03:00 IST` : 'Not built yet: the daily run starts after one good Refresh now'}
-        </div>
+          : <div>Updated {fmtIST(last.finished_at)} · {Object.entries(counts ?? {}).map(([k, v]) => `${v.toLocaleString('en-IN')} ${k.replaceAll('_', ' ')}`).join(' · ')} · agents: {last.agents.join(', ') || 'none'}</div>}
+        <div className="muted">{last.last_ok_at ? `Last good build ${fmtIST(last.last_ok_at)} · ${schedule}` : `Not built yet: runs ${schedule} after one good Refresh now`}</div>
       </>
     );
-  }
-  return (
-    <Card title={`Society list · ${s.data?.file_name ?? ''}`}
-      action={owner && s.data?.enabled && <button type="button" className="btn-ghost" disabled={busy || queued} onClick={refresh}>Refresh now</button>}>
-      <PageState loading={s.loading} error={s.error} onRetry={s.reload} />
-      {line}
-    </Card>
-  );
+    return (
+      <Card key={l.key} title={`${l.title} · ${l.file_name}`}
+        action={owner && q.data.enabled && <button type="button" className="btn-ghost" disabled={running || queued.includes(l.key)} onClick={() => refresh(l.key)}>Refresh now</button>}>
+        {line}
+        {l.agents.length > 0 && <div className="muted">Always on: {l.agents.join(', ')}</div>}
+      </Card>
+    );
+  });
 }
 
 function CreateModal({ onClose, onCreated }) {

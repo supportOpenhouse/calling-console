@@ -102,7 +102,7 @@ def test_refresh_uploads_switches_every_agent_then_deletes_the_old(world, monkey
     assert set(world["copies"]) == {world["new"]["rag_id"]}
     assert r["agents"] == ["JMD Seller", "CP"] and r["deleted"] == ["old"] and r["vector_id"] == NEW_V
     extra = kb.build_lines(MASTER, kb.json.loads(kb.EXTRA.read_text())["societies"], NOW)[1]["not_in_master"]
-    assert r["societies"] == {"active": 2, "inactive": 1 + extra, "not_in_master": extra}
+    assert r["counts"] == {"active": 2, "inactive": 1 + extra, "not_in_master": extra}
 
 
 def test_refresh_stops_when_the_agent_put_changes_anything_else(world, monkeypatch):
@@ -129,7 +129,7 @@ def test_run_kb_refresh_first_run_is_manual_then_daily(conn, monkeypatch):
     monkeypatch.setattr(config, "PROPERTIES_DATABASE_URL", "postgresql://properties")
     runs = []
     result = {"rag_id": "r1", "agents": ["JMD Seller"]}
-    monkeypatch.setattr(kb, "refresh", lambda now: runs.append(now) or dict(result))
+    monkeypatch.setattr(kb, "refresh_list", lambda spec, now: runs.append((spec.key, now)) or dict(result))
     clock = [NOW]
     monkeypatch.setattr(sync, "_utcnow", lambda: clock[0])
     assert sync.run_kb_refresh() is None and runs == []  # never run: only "Refresh now" starts it
@@ -141,7 +141,7 @@ def test_run_kb_refresh_first_run_is_manual_then_daily(conn, monkeypatch):
     clock[0] = datetime(2026, 11, 28, 20, 0, tzinfo=timezone.utc)  # 29 Nov 01:30 IST: before 03:00
     assert sync.run_kb_refresh() is None
     clock[0] = datetime(2026, 11, 28, 22, 0, tzinfo=timezone.utc)  # 29 Nov 03:30 IST
-    monkeypatch.setattr(kb, "refresh", lambda now: (_ for _ in ()).throw(RuntimeError("Bolna 502")))
+    monkeypatch.setattr(kb, "refresh_list", lambda spec, now: (_ for _ in ()).throw(RuntimeError("Bolna 502")))
     r = sync.run_kb_refresh()
     assert r["error"] == "Bolna 502" and r["last_ok_at"] == NOW.isoformat()  # agents stay; tomorrow again
     assert sync.run_kb_refresh() is None
@@ -158,3 +158,71 @@ def test_list_shows_the_agents_from_their_configs(client, conn, bolna_stub, monk
     u = make_user(conn, role="VIEWER", vertical="BOTH")
     conn.commit()
     assert client.get("/api/knowledgebases", headers=auth_headers(u)).json["items"][0]["used_by"] == ["JMD Seller", "CP"]
+
+
+
+def prop(uid, society="Ardee City", tower="T1", unit="101", created=1, **kw):
+    base = {"uid": uid, "city": "Gurgaon", "society_name": society, "tower_no": tower, "unit_no": unit,
+            "created_at": datetime(2026, 11, created, tzinfo=timezone.utc), "replicated": False, "is_dead": False,
+            "is_token_refunded": False, "status_override": None}
+    base.update({c: None for c, _ in kb._STAGES})
+    base.update(kw)
+    return base
+
+
+def test_supply_status_matches_the_tracker():
+    t = NOW
+    assert kb.supply_status(prop("a", final_submitted_at=t)) == "Key Handover"
+    assert kb.supply_status(prop("a", cp_bill_submitted_at=t)) == "AMA Signed"
+    assert kb.supply_status(prop("a", ama_submitted_at=t, status_override="Key Handover")) == "Key Handover"  # higher wins
+    assert kb.supply_status(prop("a", listing_submitted_at=t, status_override="Negotiation")) == "Listed"  # lower loses
+    assert kb.supply_status(prop("a", listing_submitted_at=t, status_override="Dead - Sold")) == "Dead - Sold"  # terminal
+    assert kb.supply_status(prop("a", listing_submitted_at=t, is_dead=True)) == "Visit Cancelled"
+    assert kb.supply_status(prop("a", final_submitted_at=t, is_token_refunded=True)) == "Cancelled Post Token"
+    assert kb.supply_status(prop("a")) == "\u2014"
+
+
+def test_supply_list_keeps_closed_flats_newest_lead_per_flat():
+    rows = [prop("old", created=1, final_submitted_at=NOW),             # same flat, older lead
+            prop("new", created=5, listing_submitted_at=NOW),           # newest lead of that flat wins
+            prop("copy", created=9, replicated=True, is_dead=True),     # replicated: skipped
+            prop("ama", unit="202", cp_bill_submitted_at=NOW),
+            prop("open", unit="303", visit_submitted_at=NOW),           # not closed: left out
+            prop("dead", unit="404", final_submitted_at=NOW, is_dead=True),
+            prop("nounit", unit="", tower="", society="Vatika City", final_submitted_at=NOW)]
+    lines, counts = kb.build_supply_lines(rows, NOW)
+    assert counts == {"AMA Signed": 1, "Key Handover": 1, "Listed": 1}
+    body = [l for l in lines[4:] if l]
+    assert body == ["Gurgaon / Ardee City: Tower T1, Unit 101 [Listed]; Tower T1, Unit 202 [AMA Signed]",
+                    "Gurgaon / Vatika City: unit not recorded [Key Handover]"]
+
+
+def test_first_supply_upload_is_attached_to_its_agents(world, monkeypatch):
+    spec = kb.SPECS["supply"]
+    agents = Agents(monkeypatch, {a: agent(f"agent {a[:4]}", [OLD_V]) for a in spec.agents} | {"cp": agent("CP", [OLD_V])})
+    monkeypatch.setattr(kb, "fetch_supply", lambda: [prop("x", final_submitted_at=NOW)])
+    new = world["new"]
+    monkeypatch.setattr(bolna, "get_knowledgebase", lambda r: {**new, "status": "processed"})
+    r = kb.refresh_list(spec, NOW)
+    create = [c for c in world["stub"].calls if c[0] == "create_knowledgebase"][0][1]
+    assert create[0] == kb.FIRST_OPTIONS and create[1][0] == spec.file_name
+    assert sorted(agents.puts) == sorted(spec.agents)  # CP untouched
+    for a in spec.agents:
+        assert kb._vector_id_lists(agents.configs[a]) == [[OLD_V, NEW_V]]  # added beside the society list
+    assert kb._vector_id_lists(agents.configs["cp"]) == [[OLD_V]] and r["deleted"] == []
+
+
+def test_supply_list_runs_every_4_hours_once_built(conn, monkeypatch):
+    monkeypatch.setattr(config, "PROPERTIES_DATABASE_URL", "postgresql://properties")
+    runs = []
+    monkeypatch.setattr(kb, "refresh_list", lambda spec, now: runs.append(spec.key) or {"rag_id": "r"})
+    clock = [NOW]
+    monkeypatch.setattr(sync, "_utcnow", lambda: clock[0])
+    set_setting(conn, sync.kb_keys("supply")[1], {"by": None, "at": NOW.isoformat()})
+    conn.commit()
+    assert sync.run_kb_refresh()["list"] == "supply" and runs == ["supply"]
+    from datetime import timedelta
+    clock[0] = NOW + timedelta(hours=3, minutes=59)
+    assert sync.run_kb_refresh() is None
+    clock[0] = NOW + timedelta(hours=4)
+    assert sync.run_kb_refresh()["list"] == "supply" and runs == ["supply", "supply"]

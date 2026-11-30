@@ -132,12 +132,15 @@ def test_delete_removes_our_copy(client, conn, bolna_stub, r2):
     assert r2 == {}
 
 
-def test_society_list_status_and_refresh_now(client, conn, monkeypatch):
+def test_lists_status_and_refresh_now(client, conn, monkeypatch):
     viewer, owner = _hdr(conn, "VIEWER"), _hdr(conn, "ADMIN")
-    r = client.get("/api/knowledgebases/societies", headers=viewer)
-    assert r.json == {"enabled": False, "file_name": "NCR_Society_Location_List.pdf", "last": None, "requested": None}
-    assert client.post("/api/knowledgebases/societies/refresh", headers=owner).status_code == 503
+    r = client.get("/api/knowledgebases/lists", headers=viewer).json
+    assert r["enabled"] is False and [i["key"] for i in r["items"]] == ["societies", "supply"]
+    assert r["items"][1]["every_hours"] == 4 and len(r["items"][1]["agents"]) == 4
+    assert client.post("/api/knowledgebases/lists/supply/refresh", headers=owner).status_code == 503
     monkeypatch.setattr(config, "PROPERTIES_DATABASE_URL", "postgresql://properties")
-    assert client.post("/api/knowledgebases/societies/refresh", headers=viewer).status_code == 403
-    assert client.post("/api/knowledgebases/societies/refresh", headers=owner).status_code == 202
-    assert client.get("/api/knowledgebases/societies", headers=viewer).json["requested"]["at"]
+    assert client.post("/api/knowledgebases/lists/supply/refresh", headers=viewer).status_code == 403
+    assert client.post("/api/knowledgebases/lists/nope/refresh", headers=owner).status_code == 400
+    assert client.post("/api/knowledgebases/lists/supply/refresh", headers=owner).status_code == 202
+    items = client.get("/api/knowledgebases/lists", headers=viewer).json["items"]
+    assert items[1]["requested"]["at"] and items[0]["requested"] is None
