@@ -94,12 +94,13 @@ def test_owner_edits_agent_meta_and_prompt(client, conn, bolna_stub):
     r = client.put(f"/api/agents/{a['id']}/prompt", headers=h, json={"system_prompt": "new", "welcome_message": "hi"})
     assert r.status_code == 200, r.get_json()
     names = [c[0] for c in bolna_stub.calls]
-    assert names.index("get_agent") < names.index("update_agent") < names.index("list_agents")
-    upd = next(c for c in bolna_stub.calls if c[0] == "update_agent")
-    assert upd[1][2] == "new" and upd[1][1]["agent_welcome_message"] == "hi"
+    assert names.index("get_agent") < names.index("patch_agent") < names.index("list_agents")
+    assert "update_agent" not in names  # PATCH only: nothing else on the agent is sent
+    upd = next(c for c in bolna_stub.calls if c[0] == "patch_agent")
+    assert upd[1] == ("bx", {"agent_prompts": {"task_1": {"system_prompt": "new"}}, "agent_config": {"agent_welcome_message": "hi"}})
     meta = _one(conn, "SELECT meta FROM audit_log WHERE action=%s", "agent.prompt")["meta"]
     assert meta["before"] == "old"
-    bolna_stub.fail_on = {"update_agent"}
+    bolna_stub.fail_on = {"patch_agent"}
     assert client.put(f"/api/agents/{a['id']}/prompt", headers=h, json={"system_prompt": "z"}).status_code == 502
 
 

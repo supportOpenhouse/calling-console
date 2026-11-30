@@ -137,6 +137,49 @@ class BolnaStub:
         self._rec("list_phone_numbers")
         return []
 
+    def _generic(self, name, *args, result=None):
+        self._rec(name, *args)
+        return result if result is not None else {"state": "ok"}
+
+    def create_agent(self, agent_config, agent_prompts):
+        return self._generic("create_agent", agent_config, agent_prompts, result={"agent_id": "bnew", "state": "created"})
+
+    def put_agent(self, agent_id, agent_config, agent_prompts):
+        return self._generic("put_agent", agent_id, agent_config, agent_prompts)
+
+    def patch_agent(self, agent_id, body):
+        return self._generic("patch_agent", agent_id, body, result={"message": "success", "state": "updated"})
+
+    def stop_agent_calls(self, agent_id):
+        return self._generic("stop_agent_calls", agent_id, result={"stopped_executions": ["e1", "e2"]})
+
+    def pronunciation_status(self, agent_id):
+        return self._generic("pronunciation_status", agent_id, result={"status": "active"})
+
+    def list_agent_versions(self, agent_id, page, page_size):
+        return self._generic("list_agent_versions", agent_id, page, page_size,
+                             result={"versions": [], "current_version_id": None, "total": 0, "has_more": False})
+
+    def save_agent_version(self, agent_id, body):
+        return self._generic("save_agent_version", agent_id, body, result={"version_id": "v-new", "state": "saved"})
+
+    def get_agent_version(self, agent_id, version_id):
+        return self._generic("get_agent_version", agent_id, version_id,
+                             result={"agent_name": "A", "id": agent_id, "tasks": [{}], "agent_prompts": {"task_1": {"system_prompt": "p"}}})
+
+    def update_agent_version(self, agent_id, version_id, agent_config, agent_prompts):
+        return self._generic("update_agent_version", agent_id, version_id, agent_config, agent_prompts,
+                             result={"version_id": "v-2", "state": "updated"})
+
+    def patch_agent_version(self, agent_id, version_id, body):
+        return self._generic("patch_agent_version", agent_id, version_id, body)
+
+    def delete_agent_version(self, agent_id, version_id):
+        return self._generic("delete_agent_version", agent_id, version_id)
+
+    def set_current_agent_version(self, agent_id, version_id):
+        return self._generic("set_current_agent_version", agent_id, version_id)
+
     def list_knowledgebases(self):
         self._rec("list_knowledgebases")
         return list(self.kbs.values())
@@ -165,7 +208,10 @@ def bolna_stub(monkeypatch):
     stub = BolnaStub()
     for name in ("list_agents", "get_agent", "update_agent", "list_agent_executions", "get_batch",
                  "create_batch", "schedule_batch", "stop_batch", "place_call", "list_phone_numbers",
-                 "list_knowledgebases", "get_knowledgebase", "create_knowledgebase", "delete_knowledgebase"):
+                 "list_knowledgebases", "get_knowledgebase", "create_knowledgebase", "delete_knowledgebase",
+                 "create_agent", "put_agent", "patch_agent", "stop_agent_calls", "pronunciation_status",
+                 "list_agent_versions", "save_agent_version", "get_agent_version", "update_agent_version",
+                 "patch_agent_version", "delete_agent_version", "set_current_agent_version"):
         monkeypatch.setattr(bolna, name, getattr(stub, name))
     return stub
 

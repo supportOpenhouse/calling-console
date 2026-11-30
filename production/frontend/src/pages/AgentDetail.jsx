@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { canManageDept, fmtIST } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
 import { PageHead, PageState, Card } from '../components/ui.jsx';
+import AgentBolna from '../components/AgentBolna.jsx';
 
 export default function AgentDetail() {
   const { id } = useParams();
@@ -61,6 +62,7 @@ function AgentDetailFor({ id }) {
             </dl>}
           </Card>
           {canTest && <Card title="Test call"><TestCall agent={a} numbers={numbers} /></Card>}
+          {isOwner && <AgentBolna agent={a} onChanged={q.reload} />}
         </div>
       </div>
     </>

@@ -125,9 +125,10 @@ def update_prompt(agent_id):
         row = _load(conn, agent_id)
         remote = bolna.get_agent(row["bolna_agent_id"])
         before = ((remote.get("agent_prompts") or {}).get("task_1") or {}).get("system_prompt") or ""
+        body = {"agent_prompts": {"task_1": {"system_prompt": prompt}}}
         if welcome is not None:
-            remote["agent_welcome_message"] = welcome
-        bolna.update_agent(row["bolna_agent_id"], remote, prompt)
+            body["agent_config"] = {"agent_welcome_message": welcome}
+        bolna.patch_agent(row["bolna_agent_id"], body)  # PATCH: nothing else on the agent changes
         audit(conn, g.user["id"], "agent.prompt", "agent", agent_id,
               {"before_length": len(before), "after_length": len(prompt), "before": before})
         conn.commit()

@@ -69,6 +69,72 @@ def update_agent(agent_id: str, agent: dict, system_prompt: str | None = None) -
     })
 
 
+def clean_agent_config(agent: dict) -> dict:
+    """An agent as GET returns it -> an agent_config Bolna accepts on PUT / create (READONLY_AGENT_FIELDS dropped)."""
+    cfg = copy.deepcopy(agent)
+    for k in READONLY_AGENT_FIELDS:
+        cfg.pop(k, None)
+    return cfg
+
+
+def create_agent(agent_config: dict, agent_prompts: dict) -> dict:
+    return _req("POST", "/v2/agent", json={"agent_config": agent_config, "agent_prompts": agent_prompts})
+
+
+def put_agent(agent_id: str, agent_config: dict, agent_prompts: dict) -> dict:
+    """PUT /v2/agent/{id}: replaces the whole configuration, tasks and prompts."""
+    return _req("PUT", f"/v2/agent/{agent_id}", json={"agent_config": agent_config, "agent_prompts": agent_prompts})
+
+
+def patch_agent(agent_id: str, body: dict) -> dict:
+    """PATCH /v2/agent/{id}: only the attributes sent change (see PATCH_AGENT_FIELDS)."""
+    return _req("PATCH", f"/v2/agent/{agent_id}", json=body)
+
+
+# agent_config attributes PATCH /v2/agent/{id} accepts (plus top-level agent_prompts)
+PATCH_AGENT_FIELDS = ("agent_name", "agent_welcome_message", "webhook_url", "synthesizer", "ingest_source_config",
+                      "telephony_provider", "calling_guardrails", "call_summary_enabled")
+TELEPHONY_PROVIDERS = ("twilio", "plivo", "exotel", "vobiz", "trunk", "sip-trunk", "default")
+
+
+def stop_agent_calls(agent_id: str) -> dict:
+    return _req("POST", f"/v2/agent/{agent_id}/stop")
+
+
+def pronunciation_status(agent_id: str) -> dict:
+    return _req("GET", f"/v2/agent/{agent_id}/pronunciation-dictionary-status")
+
+
+def list_agent_versions(agent_id: str, page: int, page_size: int) -> dict:
+    return _req("GET", f"/v2/agent/{agent_id}/versions?page_number={page}&page_size={page_size}")
+
+
+def save_agent_version(agent_id: str, body: dict) -> dict:
+    """body: agent_config, agent_prompts, optional version_name, tags. The live agent does not change."""
+    return _req("POST", f"/v2/agent/{agent_id}/versions", json=body)
+
+
+def get_agent_version(agent_id: str, version_id: str) -> dict:
+    return _req("GET", f"/v2/agent/{agent_id}/versions/{version_id}")
+
+
+def update_agent_version(agent_id: str, version_id: str, agent_config: dict, agent_prompts: dict) -> dict:
+    return _req("PUT", f"/v2/agent/{agent_id}/versions/{version_id}",
+                json={"agent_config": agent_config, "agent_prompts": agent_prompts})
+
+
+def patch_agent_version(agent_id: str, version_id: str, body: dict) -> dict:
+    return _req("PATCH", f"/v2/agent/{agent_id}/versions/{version_id}", json=body)
+
+
+def delete_agent_version(agent_id: str, version_id: str) -> dict:
+    return _req("DELETE", f"/v2/agent/{agent_id}/versions/{version_id}")
+
+
+def set_current_agent_version(agent_id: str, version_id: str) -> dict:
+    return _req("POST", f"/v2/agent/{agent_id}/versions/{version_id}/set_current")
+
+
 def agent_template_variables(agent: dict) -> list[str]:
     text = "\n".join([
         agent.get("agent_welcome_message") or "",
