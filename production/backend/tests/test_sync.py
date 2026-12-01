@@ -771,7 +771,12 @@ def test_rollup_counts_batch_calls_and_completes_finished_batches(conn, bolna_st
     for minutes in (50, 40):  # one contact called twice: the other has not been called
         make_call(conn, phone=P(6), started_at=NOW - timedelta(minutes=minutes), campaign=camp, batch=twice,
                   outcome="NOT_PICKED", status="no-answer")
+    mixed = make_batch(conn, camp, status="running", total=3, bolna_batch_id="bb-5")
+    for i, st in enumerate(("completed", "queued", "balance-low")):  # only the first went out
+        make_call(conn, phone=P(20 + i), started_at=NOW - timedelta(minutes=5), campaign=camp, batch=mixed, status=st,
+                  outcome={"completed": "CONNECTED", "queued": "UNKNOWN", "balance-low": "BALANCE_LOW"}[st])
     rollup_campaigns(conn, new_report(), NOW, synced_agents=synced(conn))
+    assert one(conn, "SELECT dialed FROM batch WHERE id = %s", mixed["id"])["dialed"] == 1
     rows = {r["id"]: r for r in [one(conn, "SELECT * FROM batch WHERE id = %s", b["id"]) for b in (full, open_, idle)]}
     assert (rows[full["id"]]["dialed"], rows[full["id"]]["connected"], rows[full["id"]]["status"]) == (2, 1,
                                                                                                     "completed")

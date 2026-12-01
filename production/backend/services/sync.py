@@ -786,12 +786,15 @@ def _rollup_batches(cur, campaign_id: str, now: datetime) -> None:
     reported, is never idle-completed. The idle rule stamps IDLE_COMPLETED_AT in the stats the first time it
     completes a batch, and again only if the batch has dialled since its stamp (a new idle period)."""
     cur.execute(
-        "SELECT b.id, b.status, b.total, b.scheduled_at, b.stats, count(k.id) AS dialed, "
+        # dialed = calls that went out: Bolna lists every contact as a queued execution at upload, and refused
+        # (balance-low) or stopped ones never dial (1 Dec 2026: rounds showed 5000/5000 with 3,672 refused)
+        "SELECT b.id, b.status, b.total, b.scheduled_at, b.stats, "
+        "count(k.id) FILTER (WHERE lower(k.status) <> ALL(%s)) AS dialed, "
         "count(k.id) FILTER (WHERE k.outcome = 'CONNECTED') AS connected, "
         "count(DISTINCT k.phone) FILTER (WHERE lower(k.status) = ANY(%s)) AS finished, "
         "max(k.started_at) AS last_call "
         "FROM batch b LEFT JOIN call k ON k.batch_id = b.id WHERE b.campaign_id = %s GROUP BY b.id",
-        (_TERMINAL, campaign_id))
+        (list(NOT_DIALED_STATUSES), _TERMINAL, campaign_id))
     for b in cur.fetchall():
         status, stats = b["status"], b["stats"]
         if status in ("created", "running") and b["total"] > 0 and b["finished"] >= b["total"]:
