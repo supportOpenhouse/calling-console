@@ -1794,3 +1794,28 @@ def test_call_disconnected_waits_for_completed_before_results(conn, bolna_stub):
     upsert_execution(conn, {**e, "status": "completed", "conversation_duration": 95}, now=NOW)
     assert call_row(conn, e)["rules_applied_at"] == NOW and lead_row(conn, lead)["status"] != "QUEUED"
     assert lead_row(conn, lead)["attempts"] == 1  # counted once, when it first went out
+
+
+def test_full_batch_read_catches_changes_deep_in_bolnas_list(conn, bolna_stub, monkeypatch):
+    """Bolna's per-status list is not strictly newest-update first (1 Dec 2026: 67 fresh completions on pages 9-15).
+    The live pull stops at a page with nothing new; the 5-minute sync (recent=True) reads every page."""
+    agent = make_agent(conn, bolna_agent_id="ba-1")
+    camp = make_campaign(conn, agent=agent)
+    batch = make_batch(conn, camp, status="running", bolna_batch_id="bb-1", scheduled_at=NOW - timedelta(hours=2))
+    set_col(conn, "batch", batch, created_at=NOW - timedelta(hours=2))
+    at = NOW - timedelta(hours=2)
+    old = ex("ba-1", P(1), batch_id="bb-1", status="completed", at=at, updated_at=(NOW - timedelta(hours=1)).isoformat())
+    deep = ex("ba-1", P(2), batch_id="bb-1", status="ringing", at=at, updated_at=(NOW - timedelta(hours=1)).isoformat())
+    for e in (old, deep):
+        upsert_execution(conn, e, now=NOW)
+    done = {**deep, "status": "completed", "updated_at": (NOW - timedelta(minutes=1)).isoformat()}
+
+    def bolna_order(agent_id, page, size, *, since, until, batch_id=None, status=None):
+        pages = [[old], [done]] if status == "completed" else []  # the fresh change sits on page 2
+        return (pages[page - 1], page < len(pages)) if page <= len(pages) else ([], False)
+
+    monkeypatch.setattr(sync.bolna, "list_agent_executions", bolna_order)
+    sync.sync_active_batches(conn, new_report(), NOW)  # live pull: page 1 unchanged -> stops
+    assert call_row(conn, deep)["status"] == "ringing"
+    sync.sync_active_batches(conn, new_report(), NOW, recent=True)  # 5-minute sync: to the end
+    assert call_row(conn, deep)["status"] == "completed"

@@ -1053,19 +1053,24 @@ def run_sync(*, full: bool = False, max_pages: int | None = None, since: datetim
 # Bolna statuses an execution moves through once its batch starts (queued is where they all wait). The date filter
 # works on created_at = the batch's UPLOAD time for every contact in it, so a batch's later progress never shows in
 # "the last N minutes" (1 Dec 2026: round 4, uploaded 10:26, showed 0 of 3,672 dialled while Bolna had ~145 done).
-# A running batch is read per status instead, newest update first.
+# A running batch is read per status instead. Bolna's per-status list is MOSTLY newest first but not strictly (call
+# start order, checked live 1 Dec 2026: 67 completed calls sat on pages 9-15 with fresh updated_at), so the live
+# pull's early stop is only a fast path; the 5-minute sync reads every list to its end.
 BATCH_STATUSES = ("initiated", "ringing", "in-progress", "call-disconnected", "completed", "busy", "no-answer",
                   "failed", "error", "canceled", "stopped", "balance-low")
 BATCH_RECENT = timedelta(hours=6)  # the 5-minute sync also re-reads batches started this recently (late tags)
-BATCH_PAGE_SIZE = 20
-BATCH_MAX_PAGES = 25  # per batch and status, per run
+BATCH_PAGE_SIZE = 20  # the live pull's pages (fast, early stop)
+BATCH_FULL_PAGE_SIZE = 50  # the 5-minute sync's pages (Bolna's maximum), read to the end
+BATCH_MAX_PAGES = 200  # per batch and status, per run (10,000 calls at 50)
 
 
 def sync_active_batches(conn, report: dict, now: datetime, *, recent: bool = False,
                         attempted: set[str] | None = None) -> None:
-    """Upsert what changed in every running batch (scheduled / running; with `recent`, also any started within
-    BATCH_RECENT): per BATCH_STATUSES value, that batch's executions newest-updated first, until a page brings
-    nothing new (Bolna `updated_at` equal to the stored one) -- then the older ones are unchanged too."""
+    """Upsert what changed in every running batch (scheduled / running; with `recent` -- the 5-minute sync -- also
+    any started within BATCH_RECENT): per BATCH_STATUSES value, that batch's executions. The live pull (`recent`
+    False) stops at the first page that brings nothing new (Bolna `updated_at` equal to the stored one), which
+    catches most changes in seconds; with `recent` every list is read to its end, so nothing is missed."""
+    size = BATCH_FULL_PAGE_SIZE if recent else BATCH_PAGE_SIZE
     with conn.cursor() as cur:
         cur.execute(
             "SELECT b.id, b.bolna_batch_id, b.created_at, a.bolna_agent_id, a.id AS agent_id FROM batch b "
@@ -1085,7 +1090,7 @@ def sync_active_batches(conn, report: dict, now: datetime, *, recent: bool = Fal
         try:
             for status in BATCH_STATUSES:
                 for page in range(1, BATCH_MAX_PAGES + 1):
-                    items, has_more = bolna.list_agent_executions(b["bolna_agent_id"], page, BATCH_PAGE_SIZE,
+                    items, has_more = bolna.list_agent_executions(b["bolna_agent_id"], page, size,
                                                                   since=since, until=until,
                                                                   batch_id=b["bolna_batch_id"], status=status)
                     with conn.cursor() as cur:
@@ -1102,7 +1107,7 @@ def sync_active_batches(conn, report: dict, now: datetime, *, recent: bool = Fal
                         except Exception as err:
                             conn.rollback()
                             _record(report, f"execution {e.get('id')}: {_msg(err)}")
-                    if not changed or not has_more:
+                    if not has_more or (not changed and not recent):
                         break
         except Exception as err:
             conn.rollback()
