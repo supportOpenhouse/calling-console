@@ -60,10 +60,13 @@ def _filters(dept: str, skip: tuple[str, ...] = ()) -> tuple[str, list]:
         if a["source"] not in ("console", "previous"):
             raise bad_request("source must be console or previous")
         where.append("c.campaign_id IS NULL" if a["source"] == "previous" else "c.campaign_id IS NOT NULL")
-    for arg, col in (("agent_id", "c.agent_id"), ("campaign_id", "c.campaign_id"), ("tag", "c.tag")):
+    for arg, col in (("agent_id", "c.agent_id"), ("campaign_id", "c.campaign_id")):
         if a.get(arg):
             where.append(f"{col} = %s")
             params.append(a[arg])
+    if a.get("tag") and "tag" not in skip:  # one tag or a comma list (the Calls tag cards multi-select)
+        where.append("c.tag = ANY(%s)")
+        params.append(a["tag"].split(","))
     if a.get("outcome") and "outcome" not in skip:  # one outcome or a comma list (the Calls cards multi-select)
         picked = a["outcome"].split(",")
         if any(x not in _OUTCOMES for x in picked):
@@ -137,11 +140,15 @@ def list_calls(slug):
                 "ORDER BY c.started_at DESC NULLS LAST, c.id LIMIT %s OFFSET %s",
                 [*params, PAGE_SIZE, (page - 1) * PAGE_SIZE])
             items = cur.fetchall()
-            # the outcome cards: every outcome's count under the other filters (picking one keeps the rest visible)
-            w2, p2 = _filters(dept, skip=("outcome",))
-            cur.execute(f"SELECT c.outcome, count(*) AS n {_FROM} WHERE {w2} GROUP BY 1", p2)
+            # counts under the other filters (picking one keeps the rest visible): the tag cards, the outcome dropdown
+            w2, p2 = _filters(dept, skip=("tag",))
+            cur.execute(f"SELECT c.tag, count(*) AS n {_FROM} WHERE {w2} AND c.tag IS NOT NULL "
+                        "GROUP BY 1 ORDER BY 2 DESC, 1", p2)
+            tags = [{"tag": r["tag"], "n": r["n"]} for r in cur.fetchall()]
+            w3, p3 = _filters(dept, skip=("outcome",))
+            cur.execute(f"SELECT c.outcome, count(*) AS n {_FROM} WHERE {w3} GROUP BY 1", p3)
             outcomes = {r["outcome"]: r["n"] for r in cur.fetchall()}
-            return jsonify({"items": items, "total": total, "outcomes": outcomes})
+            return jsonify({"items": items, "total": total, "tags": tags, "outcomes": outcomes})
     finally:
         conn.close()
 

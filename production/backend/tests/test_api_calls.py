@@ -60,11 +60,17 @@ def test_calls_list_scoped_to_dept(client, conn):
     assert client.get("/api/departments/supply/calls?source=x", headers=h).status_code == 400
     r = client.get("/api/departments/supply/calls?outcome=UNKNOWN&source=console", headers=h).get_json()
     assert r["total"] == 0 and r["outcomes"] == {"CONNECTED": 1}  # cards: the other filters, not the outcome
+    with conn.cursor() as cur:
+        cur.execute("UPDATE call SET tag = 'want_to_sell' WHERE id = %s", (c1["id"],))
+    conn.commit()
+    r = client.get("/api/departments/supply/calls?tag=want_to_sell,nope", headers=h).get_json()
+    assert r["total"] == 1 and r["tags"] == [{"tag": "want_to_sell", "n": 1}]  # tag cards ignore the tag filter
     f = client.get("/api/departments/supply/calls/facets", headers=h).get_json()  # only values the calls have
     assert sorted((x["value"], x["n"]) for x in f["source"]) == [("console", 1), ("previous", 1)]
     assert f["agent_id"] == [{"value": sa["id"], "label": sa["name"], "n": 2}]
     assert f["campaign_id"] == [{"value": sc["id"], "label": sc["name"], "n": 1}]
-    assert f["outcome"] == [{"value": "CONNECTED", "label": "CONNECTED", "n": 2}] and f["tag"] == []
+    assert f["outcome"] == [{"value": "CONNECTED", "label": "CONNECTED", "n": 2}]
+    assert f["tag"] == [{"value": "want_to_sell", "label": "want_to_sell", "n": 1}]
     assert client.get("/api/departments/demand/calls/facets", headers=h).status_code == 403
 
 

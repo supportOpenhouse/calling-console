@@ -6,7 +6,7 @@ from flask import Blueprint, g, jsonify, request
 from ..db import get_conn
 from ..services import rbac
 from ..services.audit import audit
-from ..services.classify import NOT_DIALED_STATUSES
+from ..services.classify import dialled_sql
 from ..services.di_push import SELL_TAGS
 from ..services.errors import bad_request, not_found
 from ..services.ist import validate_window
@@ -99,12 +99,13 @@ def dashboard(slug):
             ucf, ucp = "", []
         since = "now() - make_interval(days => %s)"
         # The department's dialled calls in range: its campaigns' calls, and previous calls by its agents (calls.py
-        # _FROM). Executions that never went out (NOT_DIALED_STATUSES: queued, stopped, balance-low...) are left out.
-        dialled = "lower(c.status) <> ALL(%s)"
+        # _FROM). Executions that never went out (classify.is_dialled: queued, stopped, balance-low, refused...) are
+        # left out.
+        dialled, dialled_p = dialled_sql("c")
         calls_from = ("FROM call c LEFT JOIN campaign ca ON ca.id = c.campaign_id LEFT JOIN agent ag ON ag.id = c.agent_id "
                       f"WHERE c.started_at >= {since} AND {dialled} AND (ca.vertical = %s OR (c.campaign_id IS NULL "
                       "AND ag.vertical IN (%s, 'BOTH')))" + ucf)
-        calls_p = [days, list(NOT_DIALED_STATUSES), dept, dept] + ucp
+        calls_p = [days, *dialled_p, dept, dept] + ucp
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT * FROM use_case WHERE department = %s" + (" AND id = ANY(%s)" if restriction is not None else "")
@@ -134,7 +135,7 @@ def dashboard(slug):
                     "count(*) FILTER (WHERE lower(coalesce(c.tag,'')) = ANY(%s)) AS soft "
                     f"FROM call c JOIN campaign ca ON ca.id = c.campaign_id "
                     f"WHERE c.started_at >= {since} AND {dialled} AND ca.use_case_id = %s",
-                    [good, soft, days, list(NOT_DIALED_STATUSES), u_c["id"]])
+                    [good, soft, days, *dialled_p, u_c["id"]])
                 c = cur.fetchone()
                 cur.execute(
                     f"SELECT count(*) AS n FROM lead l JOIN campaign ca ON ca.id = l.campaign_id "

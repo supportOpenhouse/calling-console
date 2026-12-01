@@ -5,24 +5,19 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { toast } from '../utils/toast.js';
 import { OUTCOME_LABEL, fmtDur, fmtHangup, fmtIST, userDepts } from '../utils/format.js';
-import { PageHead, PageState, Card, Empty, OutcomeBadge, SourceBadge, TagBadge } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Empty, OutcomeBadge, SourceBadge, TagBadge, tagColor } from '../components/ui.jsx';
 import FilterStrip, { useUrlFilters } from '../components/FilterStrip.jsx';
 import { IconDownload } from '../components/icons.jsx';
 
 const PER = 50;
 const FILTER_KEYS = ['source', 'agent_id', 'campaign_id', 'outcome', 'tag', 'from', 'to', 'q'];
 const SOURCE_LABEL = { console: 'Console', previous: 'Previous (outside console)' };
-// The outcome cards (DI's stage counts), in funnel order, each in its colour.
-const OUTCOME_CARDS = [
-  ['CONNECTED', 'var(--green)'], ['NOT_PICKED', 'var(--amber)'], ['VOICEMAIL', 'var(--purple)'],
-  ['CARRIER_BLOCKED', 'var(--red)'], ['FAILED', 'var(--red-fg)'], ['BALANCE_LOW', 'var(--brand)'], ['UNKNOWN', 'var(--text-muted)'],
-];
+const OUTCOMES = ['CONNECTED', 'NOT_PICKED', 'VOICEMAIL', 'CARRIER_BLOCKED', 'FAILED', 'BALANCE_LOW', 'UNKNOWN'];
 // [facet key, filter name, label of a value]
 const SELECTS = [
   ['source', 'Source', (x) => SOURCE_LABEL[x.value] ?? x.value],
   ['agent_id', 'Agent', (x) => x.label],
   ['campaign_id', 'Campaign', (x) => x.label],
-  ['tag', 'Call tag', (x) => x.value],
 ];
 
 export default function Calls() {
@@ -42,10 +37,12 @@ function CallsFor({ dept }) {
   const filterQs = () => new URLSearchParams(FILTER_KEYS.filter((k) => f[k]).map((k) => [k, f[k]]));
   const q = useFetch(`/api/departments/${dept}/calls?${new URLSearchParams([...filterQs(), ['page', page]])}`);
   const facets = useFetch(`/api/departments/${dept}/calls/facets`).data;
-  // outcome cards are a multi-select: ?outcome=A,B (ALL clears)
-  const picked = f.outcome ? f.outcome.split(',') : [];
-  const toggleOutcome = (o) => uf.onApply({ ...uf.values,
-    outcome: (picked.includes(o) ? picked.filter((x) => x !== o) : [...picked, o]).join(',') });
+  // tag cards are a multi-select: ?tag=a,b (ALL clears); outcome is one dropdown right of Filters
+  const picked = f.tag ? f.tag.split(',') : [];
+  const toggleTag = (t) => uf.onApply({ ...uf.values,
+    tag: (picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t]).join(',') });
+  const tagCounts = q.data?.tags ?? [];
+  const outcomeCounts = q.data?.outcomes ?? {};
 
   async function exportCsv() {
     setBusy(true);
@@ -75,17 +72,24 @@ function CallsFor({ dept }) {
       <FilterStrip q={uf.q} onSearch={uf.onSearch} placeholder="Search phone / name / transcript…"
         filters={SELECTS.map(([key, label, lab]) => ({ key, label, options: (facets?.[key] ?? []).map((x) => ({ value: x.value, label: lab(x), n: x.n })) }))}
         date={{ label: 'Called (IST)' }} values={uf.values} onApply={uf.onApply}
-        total={total} page={page} per={PER} onPage={uf.onPage} onReload={q.reload} loading={q.loading}>
+        total={total} page={page} per={PER} onPage={uf.onPage} onReload={q.reload} loading={q.loading}
+        extra={(
+          <select className="strip-select" value={f.outcome} onChange={(e) => uf.onApply({ ...uf.values, outcome: e.target.value })} aria-label="Outcome">
+            <option value="">All outcomes</option>
+            {f.outcome && !OUTCOMES.includes(f.outcome) && <option value={f.outcome}>{f.outcome}</option>}
+            {OUTCOMES.map((o) => <option key={o} value={o}>{OUTCOME_LABEL[o]} ({(outcomeCounts[o] ?? 0).toLocaleString('en-IN')})</option>)}
+          </select>
+        )}>
         <div className="stage-counts">
           <div className="stage-pills">
-            <button type="button" className={picked.length ? 'count-pill' : 'count-pill count-pill-active'} onClick={() => uf.onApply({ ...uf.values, outcome: '' })}>
-              <div className="num">{Object.values(q.data?.outcomes ?? {}).reduce((a, n) => a + n, 0).toLocaleString('en-IN')}</div><div className="lbl">ALL</div>
+            <button type="button" className={picked.length ? 'count-pill' : 'count-pill count-pill-active'} onClick={() => uf.onApply({ ...uf.values, tag: '' })}>
+              <div className="num">{tagCounts.reduce((a, t) => a + t.n, 0).toLocaleString('en-IN')}</div><div className="lbl">ALL TAGGED</div>
             </button>
-            {OUTCOME_CARDS.map(([o, color]) => (
-              <button key={o} type="button" className={picked.includes(o) ? 'count-pill count-pill-active' : 'count-pill'}
-                aria-pressed={picked.includes(o)} onClick={() => toggleOutcome(o)}>
-                <div className="num" style={{ color }}>{(q.data?.outcomes?.[o] ?? 0).toLocaleString('en-IN')}</div>
-                <div className="lbl">{OUTCOME_LABEL[o].toUpperCase()}</div>
+            {[...tagCounts, ...picked.filter((t) => !tagCounts.some((x) => x.tag === t)).map((t) => ({ tag: t, n: 0 }))].map(({ tag, n }) => (
+              <button key={tag} type="button" className={picked.includes(tag) ? 'count-pill count-pill-active' : 'count-pill'}
+                aria-pressed={picked.includes(tag)} onClick={() => toggleTag(tag)}>
+                <div className="num" style={{ color: tagColor(tag) }}>{n.toLocaleString('en-IN')}</div>
+                <div className="lbl">{tag.replace(/_/g, ' ').toUpperCase()}</div>
               </button>
             ))}
           </div>

@@ -86,3 +86,32 @@ def test_list_agent_executions_sends_the_range(monkeypatch):
                      "&from=2026-11-01T18:30:00.123Z&to=2026-11-08T18:30:00.123Z"]
     with pytest.raises(ValueError, match="7 days"):
         bolna.list_agent_executions("a", 1, 50, since=t, until=t + timedelta(days=7, seconds=1))
+
+
+class _R:
+    def __init__(self, status, body):
+        self.status_code, self._body, self.text = status, body, str(body)
+
+    def json(self):
+        return self._body
+
+
+def test_create_and_schedule_batch_send_the_documented_fields(monkeypatch):
+    seen = []
+    monkeypatch.setattr(bolna.requests, "request", lambda m, u, **kw: seen.append((u, kw["data"])) or _R(200, {}))
+    bolna.create_batch("ag", "+918000000002", "contact_number\n+91981\n")
+    assert seen[0][1] == {"agent_id": "ag", "from_phone_numbers": ["+918000000002"]}  # a list, per the spec
+    bolna.schedule_batch("b1", datetime(2026, 12, 1, 15, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))))
+    assert seen[1][1] == {"scheduled_at": "2026-12-01T09:30:00.000+00:00"}  # numeric offset, never "Z"
+
+
+def test_429_is_retried_then_raised(monkeypatch):
+    waits, answers = [], []
+    monkeypatch.setattr(bolna.time, "sleep", waits.append)
+    monkeypatch.setattr(bolna.requests, "request", lambda m, u, **kw: answers.pop(0))
+    answers[:] = [_R(429, {"retry_after_seconds": 3}), _R(200, {"ok": 1})]
+    assert bolna._req("GET", "/user/me") == {"ok": 1} and waits == [3.0]
+    answers[:] = [_R(429, {}), _R(429, {}), _R(429, {})]
+    with pytest.raises(BolnaError) as e:
+        bolna._req("GET", "/user/me")
+    assert e.value.status == 429 and waits[1:] == [1, 2]

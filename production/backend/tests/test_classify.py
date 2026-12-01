@@ -78,3 +78,54 @@ def test_extract_tag_inside_list():
 def test_flatten_extracted_js_stringify():
     out = flatten_extracted({"G": {"a": True, "b": False, "c": 1.0, "d": None, "e": {"objective": {"k": 1}}}, "H": 2.0})
     assert out == {"a": "true", "b": "false", "c": "1", "d": "", "e": '{"k":1}', "H": "2"}
+
+
+TALK = "assistant: Hello\nuser: haan bolo\nassistant: Selling?\nuser: yes, 3 BHK\n"
+
+
+def _tr(reason, **kw):
+    """An execution ended with Bolna's termination_reason `reason` (authoritative since 26 Oct 2026)."""
+    return classify_execution(bolna_execution(termination_reason=reason, **kw))["outcome"]
+
+
+def test_termination_reason_decides_the_outcome():
+    busy = {"status": "busy", "telephony_data": {"to_number": "+919810000001", "hangup_provider_code": 3010}}
+    assert _tr("busy", **busy) == "NOT_PICKED"  # Bolna: busy, though code 3010 used to mean carrier blocked
+    assert _tr("number_blocked", status="failed") == "CARRIER_BLOCKED"
+    assert _tr("no_answer", status="no-answer") == "NOT_PICKED"
+    assert _tr("invalid_number", status="failed") == "FAILED"
+    assert _tr("insufficient_balance", status="failed") == "BALANCE_LOW"
+    assert _tr("voicemail_reached", status="completed") == "VOICEMAIL"
+
+
+def test_reached_calls_split_on_talk():
+    long_talk = {"status": "completed", "transcript": TALK, "conversation_duration": 90}
+    assert _tr("user_hung_up", **long_talk) == "CONNECTED"
+    # answered but silent: Not picked, not voicemail (user, 1 Dec 2026)
+    assert _tr("inactivity_timeout", status="completed", transcript="assistant: Hello?\n",
+               conversation_duration=40) == "NOT_PICKED"
+    assert _tr("agent_ended_call", status="completed", transcript="", conversation_duration=30) == "NOT_PICKED"
+    # hung up on the opener (short, untagged, one reply): Not picked, redialled (user kept this rule)
+    assert _tr("user_hung_up", status="completed", transcript="assistant: Hello\nuser: kaun?\n",
+               conversation_duration=8, extracted_data=None) == "NOT_PICKED"
+
+
+def test_voicemail_flag_wins_and_old_rows_keep_the_old_rules():
+    assert _tr("user_hung_up", status="completed", transcript=TALK, conversation_duration=90,
+               answered_by_voice_mail=True) == "VOICEMAIL"
+    old = bolna_execution(status="busy", telephony_data={"to_number": "+919810000001", "hangup_provider_code": 3010})
+    old.pop("termination_reason", None)
+    assert classify_execution(old)["outcome"] == "CARRIER_BLOCKED"  # no termination_reason: unchanged
+
+
+def test_never_dialled_reasons_are_not_dials():
+    from backend.services.classify import is_dialled
+    assert not is_dialled("failed", "rate_limited") and not is_dialled("error", "caller_id_rejected")
+    assert not is_dialled("balance-low") and not is_dialled("queued")
+    assert is_dialled("failed", "invalid_number") and is_dialled("completed", "user_hung_up") and is_dialled("busy")
+
+
+def test_a_call_that_never_rang_has_no_result():
+    assert _tr("canceled_via_api", status="stopped") == "UNKNOWN"  # its batch was stopped before it dialled
+    assert _tr("canceled_via_api", status="canceled") == "UNKNOWN"
+    assert _tr("insufficient_balance", status="balance-low") == "BALANCE_LOW"

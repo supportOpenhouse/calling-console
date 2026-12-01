@@ -1779,3 +1779,18 @@ def test_running_batch_progress_is_read_although_its_calls_were_created_at_uploa
     quick_pull(conn, NOW + timedelta(seconds=10))  # nothing new: one request per status for the batch
     pages = [a for n, a in bolna_stub.calls if n == "list_agent_executions"]
     assert len(pages) == 1 + len(sync.BATCH_STATUSES)  # the agent's 15-minute page + one per status
+
+
+def test_call_disconnected_waits_for_completed_before_results(conn, bolna_stub):
+    """Bolna: call-disconnected is a soft end (no duration, recording or extraction yet; completed follows). Rules,
+    the lead's result and the DI push wait for completed."""
+    agent = make_agent(conn)
+    camp = make_campaign(conn, agent=agent)
+    make_batch(conn, camp, status="running", bolna_batch_id="bb-1", scheduled_at=NOW - timedelta(hours=1))
+    lead = make_lead(conn, camp, phone=P(1), status="QUEUED")
+    e = ex(agent["bolna_agent_id"], P(1), batch_id="bb-1", status="call-disconnected", conversation_duration=0)
+    upsert_execution(conn, e, now=NOW)
+    assert call_row(conn, e)["rules_applied_at"] is None and lead_row(conn, lead)["status"] == "QUEUED"
+    upsert_execution(conn, {**e, "status": "completed", "conversation_duration": 95}, now=NOW)
+    assert call_row(conn, e)["rules_applied_at"] == NOW and lead_row(conn, lead)["status"] != "QUEUED"
+    assert lead_row(conn, lead)["attempts"] == 1  # counted once, when it first went out

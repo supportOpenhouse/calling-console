@@ -17,7 +17,7 @@ import math
 from datetime import datetime, timedelta, timezone
 
 from . import bolna
-from .classify import NOT_DIALED_STATUSES
+from .classify import dialled_sql
 from .errors import ApiError
 from .ist import fmt_ist
 from .settings_store import get_setting, set_setting
@@ -45,8 +45,9 @@ def wallet_cents() -> float:
 def cost_per_dial(conn, agent_id: str, now: datetime) -> float | None:
     """The agent's average cost (cents) per dialled call with a cost, over COST_LOOKBACK; None without history."""
     with conn.cursor() as cur:
-        cur.execute("SELECT avg(cost) AS c FROM call WHERE agent_id = %s AND cost IS NOT NULL AND started_at >= %s "
-                    "AND lower(status) <> ALL(%s)", (agent_id, now - COST_LOOKBACK, list(NOT_DIALED_STATUSES)))
+        cond, params = dialled_sql("k")
+        cur.execute("SELECT avg(k.cost) AS c FROM call k WHERE k.agent_id = %s AND k.cost IS NOT NULL "
+                    f"AND k.started_at >= %s AND {cond}", (agent_id, now - COST_LOOKBACK, *params))
         c = cur.fetchone()["c"]
     return float(c) if c is not None else None
 

@@ -97,6 +97,12 @@ export function SourceBadge({ previous }) {
     : <span className="badge badge-brand" title="Made by a console campaign">Console</span>;
 }
 
+// The colour of a tag's family (good / soft / do-not-call / other), for cards that show tag counts.
+export function tagColor(tag) {
+  const t = (tag || '').toLowerCase();
+  return GOOD.includes(t) ? 'var(--green)' : SOFT.includes(t) ? 'var(--amber)' : DNC.includes(t) ? 'var(--red)' : 'var(--text)';
+}
+
 export function TagBadge({ tag }) {
   if (!tag) return <span className="badge badge-faint">untagged</span>;
   const t = tag.toLowerCase();

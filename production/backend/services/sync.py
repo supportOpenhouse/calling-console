@@ -34,7 +34,7 @@ from ..db import get_conn
 from . import bolna, budget, cp_enrich, di_push, kb_societies, redial, scheduler, storage, workflows
 from .audit import audit
 from .classify import (
-    DNC_TAGS, NOT_DIALED_STATUSES, TERMINAL_STATUSES, _parse_utc, classify_execution, is_terminal_status,
+    DNC_TAGS, TERMINAL_STATUSES, _parse_utc, classify_execution, dialled_sql, is_dialled, is_terminal_status,
     lead_status_for, normalize_phone,
 )
 from .datasets import mark_dnc
@@ -382,7 +382,8 @@ def upsert_execution(conn, e: dict, agent: dict | None = None, now=None, *, repo
         if agent is None and e.get("agent_id"):
             cur.execute("SELECT * FROM agent WHERE bolna_agent_id = %s", (e["agent_id"],))
             agent = cur.fetchone()
-        cur.execute("SELECT id, campaign_id, lead_id, batch_id, rules_applied_at, status FROM call "
+        cur.execute("SELECT id, campaign_id, lead_id, batch_id, rules_applied_at, status, "
+                    "raw->>'termination_reason' AS termination_reason FROM call "
                     "WHERE bolna_execution_id = %s FOR UPDATE", (e["id"],))
         existing = cur.fetchone()
         batch_id, campaign_id, lead_id = _link(cur, e, phone, agent, c["started_at"], existing)
@@ -411,9 +412,9 @@ def upsert_execution(conn, e: dict, agent: dict | None = None, now=None, *, repo
             lead = cur.fetchone()
             # an attempt = the first time this lead's call is seen dialled (Bolna lists a whole batch as queued
             # executions up front: counting at first link made 3,672 balance-low leads "dialled", 1 Dec 2026)
-            went_out = (e.get("status") or "").lower() not in NOT_DIALED_STATUSES
+            went_out = is_dialled(e.get("status"), e.get("termination_reason"))
             was_out = bool(existing and existing["lead_id"]
-                           and (existing["status"] or "").lower() not in NOT_DIALED_STATUSES)
+                           and is_dialled(existing["status"], existing["termination_reason"]))
             upd = lead_update_from_call(lead, c, count_attempt=went_out and not was_out,
                                         rules_applied=bool(existing and existing["rules_applied_at"]),
                                         terminal=is_terminal_status(e.get("status")))
@@ -789,12 +790,12 @@ def _rollup_batches(cur, campaign_id: str, now: datetime) -> None:
         # dialed = calls that went out: Bolna lists every contact as a queued execution at upload, and refused
         # (balance-low) or stopped ones never dial (1 Dec 2026: rounds showed 5000/5000 with 3,672 refused)
         "SELECT b.id, b.status, b.total, b.scheduled_at, b.stats, "
-        "count(k.id) FILTER (WHERE lower(k.status) <> ALL(%s)) AS dialed, "
+        f"count(k.id) FILTER (WHERE {dialled_sql('k')[0]}) AS dialed, "
         "count(k.id) FILTER (WHERE k.outcome = 'CONNECTED') AS connected, "
         "count(DISTINCT k.phone) FILTER (WHERE lower(k.status) = ANY(%s)) AS finished, "
         "max(k.started_at) AS last_call "
         "FROM batch b LEFT JOIN call k ON k.batch_id = b.id WHERE b.campaign_id = %s GROUP BY b.id",
-        (list(NOT_DIALED_STATUSES), _TERMINAL, campaign_id))
+        (*dialled_sql("k")[1], _TERMINAL, campaign_id))
     for b in cur.fetchall():
         status, stats = b["status"], b["stats"]
         if status in ("created", "running") and b["total"] > 0 and b["finished"] >= b["total"]:

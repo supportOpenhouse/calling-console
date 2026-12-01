@@ -13,9 +13,46 @@ HANGUP_CODE_LABEL = {
 # there, or refused for low balance. Not a dial (the dashboard counts the rest).
 NOT_DIALED_STATUSES = ("queued", "scheduled", "rescheduled", "prepared", "stopped", "canceled", "cancelled",
                        "balance-low")
+# Bolna termination_reason values of a call that never reached the phone network (refused by Bolna or the provider
+# before dialling): like NOT_DIALED_STATUSES, not a dial and no attempt (user, 1 Dec 2026).
+NOT_DIALED_REASONS = ("insufficient_balance", "rate_limited", "concurrency_limit_reached", "caller_id_rejected",
+                      "provider_error", "provider_account_balance", "account_suspended", "platform_error")
+# Final statuses: results, rules and DI pushes act on these. Not "call-disconnected": Bolna's docs call it a soft
+# end (duration, cost, recording and extraction still empty; "completed" follows seconds later). Not "stopped"
+# either, though final at Bolna: a stopped call never dialled (NOT_DIALED_STATUSES) and close_stale_queued owns
+# stopped batches -- result rules must not run on it.
 TERMINAL_STATUSES = {
-    "completed", "call-disconnected", "no-answer", "busy", "failed", "error",
+    "completed", "no-answer", "busy", "failed", "error",
     "balance-low", "canceled", "cancelled",
+}
+
+
+def is_dialled(status, termination_reason=None) -> bool:
+    """The call went out to the phone network (counts as a dial and a lead attempt)."""
+    return ((status or "").lower() not in NOT_DIALED_STATUSES
+            and (termination_reason or "").lower() not in NOT_DIALED_REASONS)
+
+
+def dialled_sql(alias: str) -> tuple[str, list]:
+    """is_dialled as SQL on call `alias` (its raw execution holds termination_reason): (condition, params)."""
+    return (f"(lower({alias}.status) <> ALL(%s) AND coalesce(lower({alias}.raw->>'termination_reason'), '') <> ALL(%s))",
+            [list(NOT_DIALED_STATUSES), list(NOT_DIALED_REASONS)])
+
+
+# termination_reason -> outcome (https://www.bolna.ai/docs/post-call/termination-reasons). Bolna sets it on every
+# execution since 26 Oct 2026 and it is authoritative when it and `status` disagree; rows without one (older calls,
+# calls still in progress) keep the hangup-code rules below.
+_REACHED = {"user_hung_up", "agent_ended_call", "call_transferred", "max_duration_reached", "inactivity_timeout"}
+_BY_REASON = {
+    "insufficient_balance": "BALANCE_LOW",
+    "voicemail_reached": "VOICEMAIL",
+    "number_blocked": "CARRIER_BLOCKED",  # DND / barred / geo permission
+    **dict.fromkeys(("no_answer", "dial_timeout", "abandoned", "ivr_not_completed", "busy", "declined",
+                     "canceled_via_api"), "NOT_PICKED"),
+    **dict.fromkeys(("invalid_number", "number_unreachable", "network_error", "agent_llm_error",
+                     "agent_transcription_error", "agent_voice_error", "agent_realtime_error", "agent_network_error",
+                     "provider_account_balance", "account_suspended", "rate_limited", "concurrency_limit_reached",
+                     "caller_id_rejected", "provider_error", "platform_error"), "FAILED"),
 }
 
 TERMINAL_TAGS = [
@@ -168,9 +205,20 @@ def classify_execution(e: dict) -> dict:
     extracted = e.get("extracted_data") or None
     tag = extract_tag(extracted)
 
+    term = (e.get("termination_reason") or "").lower()
     outcome = "UNKNOWN"
     if status == "balance-low":
         outcome = "BALANCE_LOW"
+    elif term and status in NOT_DIALED_STATUSES:  # never rang (a stopped batch's canceled_via_api): no result
+        outcome = "UNKNOWN"
+    elif e.get("answered_by_voice_mail") is True:  # Bolna's voicemail detector
+        outcome = "VOICEMAIL"
+    elif term in _BY_REASON:
+        outcome = _BY_REASON[term]
+    elif term in _REACHED:  # picked up; silent (no human turn) is Not picked, not voicemail (user, 1 Dec 2026)
+        outcome = "CONNECTED" if human_turns > 0 else "NOT_PICKED"
+        if outcome == "CONNECTED" and not tag and human_turns <= 1 and duration_sec < 20:
+            outcome = "NOT_PICKED"  # hung up on the opener: redialled (user kept this rule, 1 Dec 2026)
     elif code == 3010:
         outcome = "CARRIER_BLOCKED"
     elif code == 4010 or _VOICEMAIL_REASON.search(reason) or tag == "voicemail":

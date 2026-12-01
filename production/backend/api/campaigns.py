@@ -16,7 +16,7 @@ from ..db import get_conn
 from ..services import bolna, rbac
 from ..services.audit import audit
 from ..services.budget import confirm_chunks
-from ..services.classify import NOT_DIALED_STATUSES
+from ..services.classify import dialled_sql
 from ..services.errors import bad_request, conflict
 from ..services.lead_import import build_leads, guess_column_map, parse_lead_file, spoken_bhk
 from ..services.ist import in_window, next_window_start
@@ -245,11 +245,11 @@ def get_campaign(id):
             # dialed = calls that went out, not the queued / refused executions Bolna lists at upload
             "batches": _all(conn, "SELECT b.*, "
                                   "(SELECT count(*) FROM call k WHERE k.batch_id = b.id "
-                                  "AND lower(k.status) <> ALL(%s)) AS dialed, "
+                                  f"AND {dialled_sql('k')[0]}) AS dialed, "
                                   "(SELECT count(*) FROM call k WHERE k.batch_id = b.id "
                                   "AND k.outcome = 'CONNECTED') AS connected "
                                   "FROM batch b WHERE b.campaign_id = %s ORDER BY b.round, b.created_at, b.id",
-                            list(NOT_DIALED_STATUSES), id),
+                            *dialled_sql("k")[1], id),
             "run": _one(conn, "SELECT * FROM scheduled_run WHERE campaign_id = %s ORDER BY created_at DESC, id DESC "
                               "LIMIT 1", id)})
     finally:

@@ -5,6 +5,7 @@ import copy
 import csv
 import io
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -12,6 +13,9 @@ import requests
 from .. import config
 
 TIMEOUT = 30
+# Bolna rate limits (500/min on executions, agent and /call; 1,000/min elsewhere, per organisation): a 429 means it
+# did nothing, so the request is retried (docs: back off and retry; /call's 429 gives retry_after_seconds).
+RETRIES_ON_429 = 2
 
 # Fields Bolna rejects on PUT.
 READONLY_AGENT_FIELDS = [
@@ -33,10 +37,18 @@ def _req(method: str, path: str, *, json=None, data=None, files=None):
     if not key:
         raise RuntimeError("BOLNA_API_KEY is not set")
     url = config.BOLNA_BASE_URL.rstrip("/") + path
-    res = requests.request(
-        method, url, headers={"Authorization": f"Bearer {key}"},
-        json=json, data=data, files=files, timeout=TIMEOUT,
-    )
+    for attempt in range(RETRIES_ON_429 + 1):
+        res = requests.request(
+            method, url, headers={"Authorization": f"Bearer {key}"},
+            json=json, data=data, files=files, timeout=TIMEOUT,
+        )
+        if res.status_code != 429 or attempt == RETRIES_ON_429:
+            break
+        try:
+            wait = float(res.json().get("retry_after_seconds") or 0)
+        except (ValueError, AttributeError):
+            wait = 0
+        time.sleep(min(wait or 2 ** attempt, 10))  # ponytail: capped at 10 s so the sync lock isn't held long
     if not 200 <= res.status_code < 300:
         raise BolnaError(res.status_code, res.text)
     try:
@@ -203,14 +215,15 @@ def get_batch(batch_id: str) -> dict:
 
 def create_batch(agent_id: str, from_number: str, csv_text: str, filename: str = "contacts.csv") -> dict:
     return _req("POST", "/batches",
-                data={"agent_id": agent_id, "from_phone_number": from_number},
+                # the spec's field is a list: requests sends it as a repeated form field
+                data={"agent_id": agent_id, "from_phone_numbers": [from_number]},
                 files={"file": (filename, csv_text, "text/csv")})
 
 
 def schedule_batch(batch_id: str, when: datetime) -> dict:
     if when.tzinfo is not None:
         when = when.astimezone(timezone.utc)
-    iso = when.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    iso = when.isoformat(timespec="milliseconds")  # numeric offset: Bolna answers a "Z" suffix with HTTP 500
     return _req("POST", f"/batches/{batch_id}/schedule", data={"scheduled_at": iso})
 
 
