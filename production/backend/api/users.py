@@ -30,20 +30,6 @@ def list_users():
         conn.close()
 
 
-@bp.get("/departments/<slug>/team")
-@require_auth()
-def team(slug):
-    dept = rbac.dept_from_slug(slug)
-    rbac.require(g.user, "admin", dept)
-    conn = get_conn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute('SELECT * FROM "user" WHERE vertical IN (%s, \'BOTH\') ORDER BY email', (dept,))
-            return jsonify({"items": [public_user(r) for r in cur.fetchall()]})
-    finally:
-        conn.close()
-
-
 def _fields(body: dict) -> tuple[str, str, list[str], str | None, bool]:
     role, vertical = body.get("role"), body.get("vertical")
     if role not in ROLES:

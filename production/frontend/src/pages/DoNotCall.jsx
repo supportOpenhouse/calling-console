@@ -6,6 +6,8 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { fmtIST, queuedWarning } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
 import { PageHead, PageState, Card, Table, Modal, Why } from '../components/ui.jsx';
+import FilterStrip, { useUrlFilters } from '../components/FilterStrip.jsx';
+import { IconPlus } from '../components/icons.jsx';
 
 const SOURCE = {
   use_case_tag: 'Use case DNC tag',
@@ -21,10 +23,9 @@ export default function DoNotCall() {
   const canAdd = ['ADMIN', 'HEAD', 'MANAGER'].includes(user.role);
   const canRemove = ['ADMIN', 'HEAD'].includes(user.role);
   const [sp, setSp] = useSearchParams();
-  const q = sp.get('q') ?? '';
-  const source = sp.get('source') ?? '';
-  const page = Math.max(1, Number(sp.get('page')) || 1);
-  const [qInput, setQInput] = useState(q);
+  const uf = useUrlFilters(sp, setSp, ['source']);
+  const { q, page } = uf;
+  const { source } = uf.values;
   const [phone, setPhone] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -34,13 +35,6 @@ export default function DoNotCall() {
   const f = useFetch(`/api/dnc?${qs}`);
   const { reload } = f;
   useEffect(() => { const t = setInterval(reload, 10000); return () => clearInterval(t); }, [reload]);
-
-  function set(k, v) {
-    const next = new URLSearchParams(sp);
-    if (v) next.set(k, v); else next.delete(k);
-    if (k !== 'page') next.delete('page');
-    setSp(next);
-  }
 
   async function add(e) {
     e.preventDefault();
@@ -78,8 +72,8 @@ export default function DoNotCall() {
   ];
   return (
     <>
-      <PageHead title="Do-not-call" sub={d ? `${d.total.toLocaleString('en-IN')} numbers` : ' '}
-        actions={canAdd && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>+ Add number</button>} />
+      <PageHead title="Do-not-call"
+        actions={canAdd && <button type="button" className="btn-primary" onClick={() => setAdding(true)}><IconPlus size={16} /> Add number</button>} />
       <Modal open={adding} onClose={closeAdd} title="Add a number to do-not-call">
         <form onSubmit={add}>
           <div className="form-grid">
@@ -93,27 +87,13 @@ export default function DoNotCall() {
           </div>
         </form>
       </Modal>
-      <div className="toolbar">
-        <select value={source} onChange={(e) => set('source', e.target.value)} aria-label="How it was added">
-          <option value="">All sources</option>
-          {(d?.sources ?? []).map((s) => <option key={s.source} value={s.source}>{SOURCE[s.source] ?? s.source} · {s.n}</option>)}
-        </select>
-        <form onSubmit={(e) => { e.preventDefault(); set('q', qInput.trim()); }}>
-          <input type="search" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="phone / reason" />
-        </form>
-      </div>
+      <FilterStrip q={q} onSearch={uf.onSearch} placeholder="Search phone / reason…"
+        filters={[{ key: 'source', label: 'How it was added', options: (d?.sources ?? []).map((x) => ({ value: x.source, label: SOURCE[x.source] ?? x.source, n: x.n })) }]}
+        values={uf.values} onApply={uf.onApply}
+        total={d?.total ?? 0} page={page} per={d?.per ?? 50} onPage={uf.onPage} onReload={reload} loading={f.loading} />
       <Card>
         <PageState loading={f.loading} error={f.error} onRetry={reload} />
         {d && (d.items.length ? <Table cols={cols} rows={d.items} /> : <div className="muted">No numbers match.</div>)}
-        {d && d.total > d.per && (
-          <div className="pager">
-            <span>Page {page} of {Math.ceil(d.total / d.per)}</span>
-            <span>
-              <button type="button" className="btn-ghost" disabled={page <= 1} onClick={() => set('page', page - 1)}>← Prev</button>{' '}
-              <button type="button" className="btn-ghost" disabled={page * d.per >= d.total} onClick={() => set('page', page + 1)}>Next →</button>
-            </span>
-          </div>
-        )}
       </Card>
     </>
   );

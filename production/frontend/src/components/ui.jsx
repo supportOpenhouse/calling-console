@@ -5,17 +5,19 @@ import { OUTCOME_LABEL } from '../utils/format.js';
 
 // The top-bar title element (Layout provides it). PageHead writes its title there, so a page name shows once.
 export const TitleSlot = createContext(null);
+// The top bar's right-hand slot: PageHead puts its action buttons there, so they never push the page down.
+export const ActionSlot = createContext(null);
 
 export function PageHead({ title, sub, actions }) {
   const slot = useContext(TitleSlot);
+  const actionSlot = useContext(ActionSlot);
   return (
     <>
       {slot && createPortal(title, slot)}
-      {(sub || actions) && (
+      {actions && actionSlot && createPortal(actions, actionSlot)}
+      {sub && (
         <div className="page-head">
-          {sub && <div className="ph-sub">{sub}</div>}
-          <div className="page-head-spacer" />
-          {actions}
+          <div className="ph-sub">{sub}</div>
         </div>
       )}
     </>
@@ -106,11 +108,11 @@ export function Empty({ children }) {
   return <div className="empty-state">{children}</div>;
 }
 
-export function Modal({ open, onClose, title, children }) {
+export function Modal({ open, onClose, title, children, className = '' }) {
   if (!open) return null;
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" role="dialog" aria-modal="true">
+      <div className={`modal ${className}`} role="dialog" aria-modal="true">
         <div className="modal-head-row">
           <h3>{title}</h3>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>

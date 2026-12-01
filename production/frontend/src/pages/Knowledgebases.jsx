@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { fmtIST, uploadSizeError } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
 import { PageHead, PageState, Card, Table, Empty, Modal, Why } from '../components/ui.jsx';
+import { IconPlus, IconReload } from '../components/icons.jsx';
 
 // Bolna knowledge bases: every endpoint of their knowledgebase API (list, get, create, delete). Bolna has no update.
 const DEFAULTS = { chunk_size: '512', similarity_top_k: '15', overlapping: '128' }; // Bolna's documented defaults
@@ -79,7 +80,7 @@ export default function Knowledgebases() {
         actions={(
           <span style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn-ghost" onClick={q.reload}>Refresh</button>
-            {owner && <button type="button" className="btn-primary" onClick={() => setCreating(true)}>New knowledge base</button>}
+            {owner && <button type="button" className="btn-primary" onClick={() => setCreating(true)}><IconPlus size={16} /> New knowledge base</button>}
           </span>
         )} />
       <KbLists owner={owner} onDone={q.reload} />
@@ -138,7 +139,7 @@ function KbLists({ owner, onDone }) {
     );
     return (
       <Card key={l.key} title={`${l.title} · ${l.file_name}`}
-        action={owner && q.data.enabled && <Why reason={running ? 'A refresh is already running.' : queued.includes(l.key) ? 'Already queued: it runs within a minute.' : null}><button type="button" className="btn-ghost" disabled={running || queued.includes(l.key)} onClick={() => refresh(l.key)}>Refresh now</button></Why>}>
+        action={owner && q.data.enabled && <Why reason={running ? 'A refresh is already running.' : queued.includes(l.key) ? 'Already queued: it runs within a minute.' : null}><button type="button" className="btn-ghost" disabled={running || queued.includes(l.key)} onClick={() => refresh(l.key)}><IconReload size={16} /> Refresh now</button></Why>}>
         {line}
         {l.agents.length > 0 && <div className="muted">Always on: {l.agents.join(', ')}</div>}
       </Card>

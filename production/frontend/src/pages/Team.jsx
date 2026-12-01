@@ -1,41 +1,36 @@
 import { useState } from 'react';
-import { Navigate, useParams } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
-import { canAdminDept } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
 import { PageHead, PageState, Card, Table, Modal, Why } from '../components/ui.jsx';
+import { IconPlus } from '../components/icons.jsx';
 
 const ROLE_LABEL = { ADMIN: 'Product owner', HEAD: 'Department head', MANAGER: 'Manager', VIEWER: 'Viewer' };
 const vLabel = (v) => (v === 'BOTH' ? 'Both' : v.toLowerCase());
 
-// Used for /d/:dept/team (dept head or owner) and /team (owner, all users).
+// /team: every user (owner only).
 export default function Team() {
-  const { dept } = useParams();
   const { user } = useAuth();
-  if (dept ? !canAdminDept(user, dept) : user.role !== 'ADMIN') return <Navigate to={dept ? `/d/${dept}` : '/'} replace />;
-  return <TeamFor key={dept ?? 'all'} dept={dept} user={user} />;
+  if (user.role !== 'ADMIN') return <Navigate to="/" replace />;
+  return <TeamFor user={user} />;
 }
 
-function TeamFor({ dept, user }) {
-  const isOwner = user.role === 'ADMIN';
-  const usersQ = useFetch(dept ? `/api/departments/${dept}/team` : '/api/users');
-  // Use cases to name and pick restrictions: this department's, or both for the owner view.
-  const ucA = useFetch(`/api/departments/${dept ?? 'supply'}/use-cases`);
-  const ucB = useFetch(dept ? null : '/api/departments/demand/use-cases');
+function TeamFor({ user }) {
+  const usersQ = useFetch('/api/users');
+  // Use cases of both departments, to name and pick restrictions.
+  const ucA = useFetch('/api/departments/supply/use-cases');
+  const ucB = useFetch('/api/departments/demand/use-cases');
   const [editing, setEditing] = useState(null); // member, or {} for a new one
 
-  const ucFetches = dept ? [ucA] : [ucA, ucB];
+  const ucFetches = [ucA, ucB];
   const ucs = ucFetches.every((q) => q.data) ? ucFetches.flatMap((q) => q.data.items) : null;
   const error = usersQ.error || ucFetches.find((q) => q.error)?.error;
   const ready = usersQ.data && ucs;
   const done = () => { setEditing(null); usersQ.reload(); };
 
-  // Mirrors the backend's check_user_edit: nobody edits themselves; a head can't touch owners/heads
-  // or BOTH-department people other than viewers (who they may claim).
-  const editable = (m) => m.id !== user.id
-    && (isOwner || (!['ADMIN', 'HEAD'].includes(m.role) && (m.vertical !== 'BOTH' || m.role === 'VIEWER')));
+  const editable = (m) => m.id !== user.id; // the backend's check_user_edit: nobody edits themselves
 
   const cols = [
     { key: 'name', label: 'Person', render: (m) => (
@@ -50,19 +45,19 @@ function TeamFor({ dept, user }) {
 
   return (
     <>
-      <PageHead title={dept ? 'Team' : 'All users'}
-        actions={<button type="button" className="btn-primary" onClick={() => setEditing({})}>Add person</button>} />
+      <PageHead title="All users"
+        actions={<button type="button" className="btn-primary" onClick={() => setEditing({})}><IconPlus size={16} /> Add person</button>} />
       <PageState loading={!ready && !error} error={error} onRetry={() => { usersQ.reload(); ucFetches.forEach((q) => q.reload()); }} />
       {ready && <Card><Table cols={cols} rows={usersQ.data.items} /></Card>}
-      {editing && ucs && <MemberForm m={editing.id ? editing : null} isOwner={isOwner} dept={dept} ucs={ucs}
+      {editing && ucs && <MemberForm m={editing.id ? editing : null} ucs={ucs}
         onClose={() => setEditing(null)} onSaved={done} />}
     </>
   );
 }
 
-function MemberForm({ m, isOwner, dept, ucs, onClose, onSaved }) {
-  const roles = isOwner ? ['ADMIN', 'HEAD', 'MANAGER', 'VIEWER'] : ['MANAGER', 'VIEWER'];
-  const verticals = isOwner ? ['SUPPLY', 'DEMAND', 'BOTH'] : [dept.toUpperCase()];
+function MemberForm({ m, ucs, onClose, onSaved }) {
+  const roles = ['ADMIN', 'HEAD', 'MANAGER', 'VIEWER'];
+  const verticals = ['SUPPLY', 'DEMAND', 'BOTH'];
   const [v, setV] = useState(() => ({
     email: m?.email ?? '', role: m?.role ?? 'MANAGER', vertical: m?.vertical ?? verticals[0],
     use_case_ids: m?.use_case_ids ?? [], title: m?.title ?? '', active: m?.active ?? true,

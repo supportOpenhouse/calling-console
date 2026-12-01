@@ -4,6 +4,8 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { canManageDept, describeTrigger, fmtIST, userDepts } from '../utils/format.js';
 import { PageHead, PageState, Card, Empty } from '../components/ui.jsx';
 import WorkflowBuilder from '../components/WorkflowBuilder.jsx';
+import { useListFilters } from '../components/ListFilters.jsx';
+import { IconPlus } from '../components/icons.jsx';
 
 export default function Workflows() {
   const { dept } = useParams();
@@ -11,6 +13,8 @@ export default function Workflows() {
   if (!userDepts(user).includes(dept)) return <Navigate to="/" replace />;
   return <WorkflowsFor dept={dept} manage={canManageDept(user, dept)} />;
 }
+
+const TRIGGER_LABEL = { MANUAL: 'Manual', SCHEDULE: 'Schedule', ON_NEW_LEAD: 'New lead', AFTER_STEP: 'Follow-up step' };
 
 // Parents first (by step order), each followed by its child steps.
 function ordered(list) {
@@ -21,19 +25,31 @@ function ordered(list) {
 
 function WorkflowsFor({ dept, manage }) {
   const q = useFetch(`/api/departments/${dept}/workflows`);
-  const newBtn = manage && <Link to={`/d/${dept}/workflows/new`} className="btn-primary">New workflow</Link>;
+  const [bar, items, any] = useListFilters(q.data?.items ?? [], {
+    search: (w) => `${w.name} ${w.purpose ?? ''} ${w.dataset_name ?? ''}`,
+    placeholder: 'Search workflow / purpose / dataset…',
+    selects: [
+      ['use_case', 'Use case', (w) => w.use_case_name, (v) => v],
+      ['agent', 'Agent', (w) => w.agent_name, (v) => v],
+      ['trigger', 'Trigger', (w) => w.trigger.type, (v) => TRIGGER_LABEL[v] ?? v],
+      ['state', 'State', (w) => (w.active ? 'active' : 'off'), (v) => v],
+    ],
+    date: ['Last run (IST)', (w) => w.last_run_at],
+    reload: q.reload, loading: q.loading,
+  });
+  const newBtn = manage && <Link to={`/d/${dept}/workflows/new`} className="btn-primary"><IconPlus size={16} /> New workflow</Link>;
   const head = (
     <PageHead title="Workflows" actions={newBtn} />
   );
   if (!q.data) return <>{head}<PageState loading={q.loading} error={q.error} onRetry={q.reload} /></>;
 
-  const items = q.data.items;
   const groups = new Map();
   for (const w of items) groups.set(w.use_case_name, [...(groups.get(w.use_case_name) ?? []), w]);
   return (
     <>
       {head}
-      {items.length === 0 && <Card><Empty>No workflows yet. A workflow turns a dataset segment into scheduled calls with rules for every result.</Empty></Card>}
+      {bar}
+      {items.length === 0 && <Card><Empty>{any ? 'No workflows match these filters.' : 'No workflows yet. A workflow turns a dataset segment into scheduled calls with rules for every result.'}</Empty></Card>}
       {[...groups.entries()].map(([uc, list]) => (
         <Card key={uc} title={uc}>
           <div className="table-scroll">

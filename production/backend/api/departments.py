@@ -6,6 +6,7 @@ from flask import Blueprint, g, jsonify, request
 from ..db import get_conn
 from ..services import rbac
 from ..services.audit import audit
+from ..services.classify import NOT_DIALED_STATUSES
 from ..services.di_push import SELL_TAGS
 from ..services.errors import bad_request, not_found
 from ..services.ist import validate_window
@@ -97,11 +98,13 @@ def dashboard(slug):
         else:
             ucf, ucp = "", []
         since = "now() - make_interval(days => %s)"
-        # The department's calls in range: its campaigns' calls, and previous calls by its agents (calls.py _FROM).
+        # The department's dialled calls in range: its campaigns' calls, and previous calls by its agents (calls.py
+        # _FROM). Executions that never went out (NOT_DIALED_STATUSES: queued, stopped, balance-low...) are left out.
+        dialled = "lower(c.status) <> ALL(%s)"
         calls_from = ("FROM call c LEFT JOIN campaign ca ON ca.id = c.campaign_id LEFT JOIN agent ag ON ag.id = c.agent_id "
-                      f"WHERE c.started_at >= {since} AND (ca.vertical = %s OR (c.campaign_id IS NULL "
+                      f"WHERE c.started_at >= {since} AND {dialled} AND (ca.vertical = %s OR (c.campaign_id IS NULL "
                       "AND ag.vertical IN (%s, 'BOTH')))" + ucf)
-        calls_p = [days, dept, dept] + ucp
+        calls_p = [days, list(NOT_DIALED_STATUSES), dept, dept] + ucp
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT * FROM use_case WHERE department = %s" + (" AND id = ANY(%s)" if restriction is not None else "")
@@ -113,7 +116,7 @@ def dashboard(slug):
                 "count(*) FILTER (WHERE c.outcome='CARRIER_BLOCKED') AS blocked, "
                 "count(*) FILTER (WHERE c.outcome='NOT_PICKED') AS not_picked, "
                 "count(*) FILTER (WHERE c.outcome='VOICEMAIL') AS voicemail, "
-                "count(*) FILTER (WHERE c.outcome IN ('FAILED','BALANCE_LOW')) AS failed, "
+                "count(*) FILTER (WHERE c.outcome = 'FAILED') AS failed, "
                 "coalesce(sum(c.duration_sec),0)/60 AS minutes, coalesce(sum(c.cost),0) AS cost, "
                 "count(DISTINCT c.phone) AS unique_phones, count(*) FILTER (WHERE c.campaign_id IS NULL) AS previous, "
                 "count(*) FILTER (WHERE c.pushed_to_di_at IS NOT NULL AND lower(coalesce(c.tag,'')) = ANY(%s)) "
@@ -130,7 +133,8 @@ def dashboard(slug):
                     "count(*) FILTER (WHERE lower(coalesce(c.tag,'')) = ANY(%s)) AS good, "
                     "count(*) FILTER (WHERE lower(coalesce(c.tag,'')) = ANY(%s)) AS soft "
                     f"FROM call c JOIN campaign ca ON ca.id = c.campaign_id "
-                    f"WHERE c.started_at >= {since} AND ca.use_case_id = %s", [good, soft, days, u_c["id"]])
+                    f"WHERE c.started_at >= {since} AND {dialled} AND ca.use_case_id = %s",
+                    [good, soft, days, list(NOT_DIALED_STATUSES), u_c["id"]])
                 c = cur.fetchone()
                 cur.execute(
                     f"SELECT count(*) AS n FROM lead l JOIN campaign ca ON ca.id = l.campaign_id "

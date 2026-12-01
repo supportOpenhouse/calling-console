@@ -70,7 +70,6 @@ export default function App() {
           <Route path="/campaigns/:id" element={<CampaignDetail />} />
           <Route path="/d/:dept/calls" element={<Calls />} />
           <Route path="/calls/:id" element={<CallDetail />} />
-          <Route path="/d/:dept/team" element={<Team />} />
           <Route path="/d/:dept/settings" element={<DeptSettings />} />
           <Route path="/agents" element={<Agents />} />
           <Route path="/agents/:id" element={<AgentDetail />} />

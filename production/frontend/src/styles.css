@@ -291,7 +291,9 @@ a.sidebar-user { text-decoration: none; }
 /* Empty on most pages; a page can portal topbar action button(s) into it.
    Portaled items use inline `order` to control sequence regardless of which
    component mounted them. */
-.topbar-slot { display: flex; align-items: center; gap: 8px; }
+.topbar-slot { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; }
+.topbar-slot > * { flex-shrink: 0; white-space: nowrap; }  /* page actions stay on one line; scroll on a narrow screen */
+.topbar-slot select { width: auto; }
 .topbar-slot:empty { display: none; }
 /* Uniform height for action buttons in the topbar strip AND the board toolbar
    (Search/Filters/archive) — otherwise an icon button (16px glyph) is a couple
@@ -411,9 +413,6 @@ a.sidebar-user { text-decoration: none; }
 .modal-close:hover { color: var(--text); }
 .modal-error { background: var(--red-bg); color: var(--red-fg); padding: 9px 12px; border-radius: var(--r-sm); font-size: 13px; margin-top: 12px; }
 .modal-head-row { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-/* Filter modal header: Reset + applied-count sit grouped next to the X. */
-.filter-modal .modal-head-row .mhr-spacer { flex: 1; }
-.filter-modal .modal-head-row .modal-close { margin-left: 0; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .form-grid .form-wide-2 { grid-column: 1 / -1; }
 
@@ -652,3 +651,39 @@ a.bar-row:hover { opacity: .8; }
 .why-block { display: block; }
 .why > :disabled { pointer-events: none; }
 .why:hover::after { content: attr(data-why); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); width: max-content; max-width: 260px; padding: 5px 9px; border-radius: 6px; background: var(--text); color: var(--surface); font-size: 12px; font-weight: 500; line-height: 1.35; text-align: center; white-space: normal; pointer-events: none; z-index: 1300; }
+
+
+/* department toggle: full names, or S | D circles in the collapsed sidebar */
+.dept-switch .dept-initial { display: none; }
+.app-shell.collapsed .dept-switch { justify-content: center; padding: 0 0 8px !important; gap: 4px !important; }
+.app-shell.collapsed .dept-switch .dept-full { display: none; }
+.app-shell.collapsed .dept-switch .dept-initial { display: inline; }
+.app-shell.collapsed .dept-switch .pill { flex: none; width: 21px; height: 21px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; line-height: 1; }  /* 47px of room: two 21px circles + 4px gap */
+
+/* Buttons: Direct Inventory's 34 px everywhere (DI sets it on its top strip and toolbars; ours fell back to ~32 px
+   in cards, forms and modals and read thin). Icons inside sit at 16 px. */
+.btn-primary, .btn-ghost, .btn-soft, .btn-danger { min-height: 34px; }
+.btn-primary svg, .btn-ghost svg, .btn-soft svg, .btn-danger svg { flex-shrink: 0; }
+
+/* List header, copied from Direct_Inventory (InventoryBoard): one-line strip + pager row + filter popup. */
+.toolbar.strip { flex-wrap: nowrap; }
+.search-form { display: flex; gap: 8px; flex: 1; min-width: 240px; }
+.search-form input { flex: 1; min-width: 0; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--r-pill); padding: 9px 16px; outline: none; transition: border-color var(--t), box-shadow var(--t); }
+.search-form .btn-primary, .search-form .btn-ghost { border-radius: var(--r-pill); flex-shrink: 0; white-space: nowrap; }
+.toolbar-spacer { flex: 1; }
+.city-tabs { display: inline-flex; gap: 4px; background: var(--surface-3); border: 1px solid var(--border); border-radius: var(--r-pill); padding: 3px; flex-shrink: 0; }
+.city-tabs .tab { border: 0; background: transparent; color: var(--text-2); font-weight: 600; font-size: 13px; padding: 7px 14px; border-radius: var(--r-pill); white-space: nowrap; }
+.city-tabs .tab-active { background: var(--surface); color: var(--brand-strong); box-shadow: var(--shadow-sm); }
+.filtered-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; }
+.page-num { display: flex; align-items: center; gap: 10px; color: var(--text-2); white-space: nowrap; }
+.page-of { white-space: nowrap; flex: none; }
+.page-num input.page-input { width: 58px; text-align: center; padding: 5px 6px; flex: none; -moz-appearance: textfield; appearance: textfield; }
+.page-input::-webkit-outer-spin-button, .page-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.reload-icon { display: inline-flex; align-items: center; justify-content: center; line-height: 0; }
+.reload-icon-spinning { animation: spin .7s linear infinite; transform-origin: 50% 50%; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.filter-modal { max-width: 760px; }
+.filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.filter-block label { margin-bottom: 8px; }
+.range-row { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 860px) { .toolbar.strip, .filtered-header { flex-wrap: wrap; } .filter-grid { grid-template-columns: 1fr; } }

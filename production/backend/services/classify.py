@@ -9,6 +9,10 @@ HANGUP_CODE_LABEL = {
     3040: "Declined / busy", 4010: "Voicemail", 4000: "Normal",
 }
 
+# Bolna statuses of an execution that never reached the phone network: waiting in a batch, stopped or cancelled
+# there, or refused for low balance. Not a dial (the dashboard counts the rest).
+NOT_DIALED_STATUSES = ("queued", "scheduled", "rescheduled", "prepared", "stopped", "canceled", "cancelled",
+                       "balance-low")
 TERMINAL_STATUSES = {
     "completed", "call-disconnected", "no-answer", "busy", "failed", "error",
     "balance-low", "canceled", "cancelled",

@@ -54,10 +54,6 @@ def test_user_lists(client, conn):
     mgr, hm = _hdr(conn, role="MANAGER", vertical="SUPPLY")
     assert len(client.get("/api/users", headers=ho).get_json()["items"]) == 4
     assert client.get("/api/users", headers=hm).status_code == 403
-    assert client.get("/api/departments/supply/team", headers=hm).status_code == 403
-    head, hh = _hdr(conn, role="HEAD", vertical="SUPPLY")
-    items = client.get("/api/departments/supply/team", headers=hh).get_json()["items"]
-    assert sorted(i["vertical"] for i in items) == ["BOTH", "BOTH", "SUPPLY", "SUPPLY"]
 
 
 def test_manager_cannot_edit_agents_or_numbers(client, conn):

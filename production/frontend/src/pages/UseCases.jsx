@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { canAdminDept, userDepts } from '../utils/format.js';
 import { PageHead, PageState, Card, Empty } from '../components/ui.jsx';
 import UseCaseEditor from '../components/UseCaseEditor.jsx';
+import { IconPlus } from '../components/icons.jsx';
 
 const ROWS = [['good', 'good', 'badge-good'], ['soft', 'soft', 'badge-amber'], ['retry', 'retry', ''], ['terminal', 'final', 'badge-faint'], ['dnc', 'DNC', 'badge-red']];
 
@@ -27,7 +28,7 @@ function UseCasesFor({ dept, admin }) {
   return (
     <>
       <PageHead title="Use cases"
-        actions={admin && <button type="button" className="btn-primary" onClick={() => setEditing({})}>Add use case</button>} />
+        actions={admin && <button type="button" className="btn-primary" onClick={() => setEditing({})}><IconPlus size={16} /> Add use case</button>} />
       <PageState loading={!ready && !ucsQ.error && !agentsQ.error} error={ucsQ.error || agentsQ.error}
         onRetry={() => { ucsQ.reload(); agentsQ.reload(); }} />
       {ready && !ucsQ.data.items.length && <Empty>No use cases defined yet.{admin ? '' : ' Ask the department head.'}</Empty>}

@@ -3,6 +3,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { canManageDept, fmtIST, userDepts } from '../utils/format.js';
 import { PageHead, PageState, Card, Empty, Table } from '../components/ui.jsx';
+import { IconPlus } from '../components/icons.jsx';
 
 export default function Datasets() {
   const { dept } = useParams();
@@ -28,7 +29,7 @@ function DatasetsFor({ dept, manage }) {
   return (
     <>
       <PageHead title="Datasets"
-        actions={manage && <Link to={`/d/${dept}/datasets/new`} className="btn-primary">New dataset</Link>} />
+        actions={manage && <Link to={`/d/${dept}/datasets/new`} className="btn-primary"><IconPlus size={16} /> New dataset</Link>} />
       <PageState loading={!ready && !q.error && !ucs.error} error={q.error || ucs.error}
         onRetry={() => { q.reload(); ucs.reload(); }} />
       {ready && !q.data.items.length && <Empty>No datasets yet.{manage ? ' Create one to get started.' : ''}</Empty>}

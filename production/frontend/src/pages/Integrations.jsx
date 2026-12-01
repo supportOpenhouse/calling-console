@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { fmtIST } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
 import { PageHead, PageState, Card, Table, Why } from '../components/ui.jsx';
+import { IconReload } from '../components/icons.jsx';
 
 const flag = (on) => <span className={`badge ${on ? 'badge-green' : ''}`}>{on ? 'configured' : 'not configured'}</span>;
 
@@ -54,7 +55,7 @@ function IntegrationsPage() {
             <div className="muted">The full URL is this backend’s host plus the path, with an <code>Authorization: Bearer INGEST_TOKEN</code> header.</div></dd>
         </dl>
       </Card>
-      <Card title="Sync" action={<Why reason={syncing && 'A sync is already running.'}><button type="button" className="btn-primary" disabled={syncing} onClick={syncNow}>Sync now</button></Why>}>
+      <Card title="Sync" action={<Why reason={syncing && 'A sync is already running.'}><button type="button" className="btn-primary" disabled={syncing} onClick={syncNow}><IconReload size={16} /> Sync now</button></Why>}>
         <dl className="kv">
           <dt>Background sync</dt><dd>{sync.enabled ? 'on' : 'off'}</dd>
           <dt>Last full sync</dt><dd>{sync.last_full_sync_date ?? 'never'}</dd>

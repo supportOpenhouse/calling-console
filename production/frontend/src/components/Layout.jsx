@@ -7,7 +7,7 @@ import {
   IconTasks, IconLogs, IconPipeline, IconFollowUp, IconDialer, IconPhone,
   IconUsers, IconSettings, IconLeads, IconReport, IconQualified, IconRejected, IconBook, IconSun, IconMoon, IconMenu, IconLogout, IconChevron,
 } from './icons.jsx';
-import { TitleSlot } from './ui.jsx';
+import { ActionSlot, TitleSlot } from './ui.jsx';
 import LiveNotices from './LiveNotices.jsx';
 
 function initials(name, email) {
@@ -52,6 +52,7 @@ export default function Layout() {
   const canManage = isOwner || user.role === 'HEAD';
 
   const [titleSlot, setTitleSlot] = useState(null); // every page's PageHead portals its title here
+  const [actionSlot, setActionSlot] = useState(null); // ...and its action buttons here, right-aligned
 
   function toggleCollapse() {
     setCollapsed((c) => { const n = !c; localStorage.setItem('cc_sidebar_collapsed', n ? '1' : '0'); return n; });
@@ -85,8 +86,10 @@ export default function Layout() {
           <div className="sidebar-section-label">Department</div>
           <div className="dept-switch" style={{ display: 'flex', gap: 6, padding: '0 4px 8px' }}>
             {depts.map((x) => (
-              <button key={x} type="button" className={`pill ${x === dept ? 'pill-on' : ''}`}
-                onClick={() => { nav(`/d/${x}`); setMobileOpen(false); }}>{cap(x)}</button>
+              <button key={x} type="button" className={`pill ${x === dept ? 'pill-on' : ''}`} title={cap(x)}
+                onClick={() => { nav(`/d/${x}`); setMobileOpen(false); }}>
+                <span className="dept-full">{cap(x)}</span><span className="dept-initial">{x[0].toUpperCase()}</span>
+              </button>
             ))}
           </div>
           {navItem({ to: d, label: 'Dashboard', Icon: IconReport, end: true })}
@@ -96,7 +99,6 @@ export default function Layout() {
           {navItem({ to: `${d}/schedule`, label: 'Schedule', Icon: IconFollowUp })}
           {navItem({ to: `${d}/campaigns`, label: 'Campaigns', Icon: IconDialer })}
           {navItem({ to: `${d}/calls`, label: 'Calls', Icon: IconPhone })}
-          {canManage && navItem({ to: `${d}/team`, label: 'Team', Icon: IconUsers })}
           {canManage && navItem({ to: `${d}/settings`, label: 'Settings', Icon: IconSettings })}
 
           <div className="sidebar-section-label">Global</div>
@@ -125,6 +127,7 @@ export default function Layout() {
           <button className="icon-btn topbar-menu" onClick={() => setMobileOpen(true)} aria-label="Menu"><IconMenu /></button>
           <h1 ref={setTitleSlot} />
           <div className="topbar-spacer" />
+          <div className="topbar-slot" ref={setActionSlot} />
           {onProfile && (
             <>
               <button type="button" className="btn-ghost" onClick={toggle}>
@@ -134,7 +137,7 @@ export default function Layout() {
             </>
           )}
         </header>
-        <main className="main" onClick={openRow}><TitleSlot.Provider value={titleSlot}><Outlet /></TitleSlot.Provider></main>
+        <main className="main" onClick={openRow}><TitleSlot.Provider value={titleSlot}><ActionSlot.Provider value={actionSlot}><Outlet /></ActionSlot.Provider></TitleSlot.Provider></main>
       </div>
       <LiveNotices dept={dept} />
     </div>

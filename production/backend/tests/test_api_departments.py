@@ -46,12 +46,16 @@ def test_dashboard_counts(client, conn):
     make_call(conn, phone="+919000000003", outcome="NOT_PICKED", started_at=_ago(hours=4), campaign=cs)
     make_call(conn, phone="+919000000004", outcome="CONNECTED", started_at=_ago(hours=2), campaign=cd)
     make_call(conn, phone="+919000000005", outcome="CONNECTED", started_at=_ago(days=3), campaign=cs)
+    # never went out: not dialled, in no count (stats, funnel, agents)
+    for i, st in enumerate(("queued", "stopped", "balance-low", "Scheduled")):
+        make_call(conn, phone=f"+91900000010{i}", outcome="UNKNOWN", status=st, started_at=_ago(hours=1), campaign=cs)
     conn.commit()
     r = client.get("/api/departments/supply/dashboard?days=1", headers=auth_headers(user))
     assert r.status_code == 200
     j = r.get_json()
     assert j["days"] == 1
     assert (j["stats"]["dialed"], j["stats"]["connected"], j["stats"]["not_picked"], j["stats"]["unique_phones"]) == (3, 2, 1, 3)
+    assert j["funnel"][0]["dialed"] == 3 and {a["id"]: a["dialed"] for a in j["agents"]}[a_s["id"]] == 3
     assert {"blocked", "voicemail", "failed", "minutes", "cost"} <= set(j["stats"])
     assert j["last_sync"] is None
     f = j["funnel"][0]

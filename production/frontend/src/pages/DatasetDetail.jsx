@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { toast } from '../utils/toast.js';
 import { canAdminDept, canManageDept, describeTrigger, fmtImport, fmtIST, pct, queuedWarning, uploadSizeError, userDepts } from '../utils/format.js';
 import { PageHead, PageState, Card, Stat, Bars, Empty, OutcomeBadge, TagBadge } from '../components/ui.jsx';
+import FilterStrip from '../components/FilterStrip.jsx';
 
 const FILTERS = [['', 'All'], ['never', 'Never called'], ['connected', 'Connected'], ['dnc', 'DNC']];
 const PER = 50;
@@ -25,7 +26,6 @@ function DatasetDetailFor({ dept, id, manage, admin }) {
   const wfQ = useFetch(`/api/departments/${dept}/workflows`);
   const [f, setF] = useState('');
   const [q, setQ] = useState('');
-  const [qInput, setQInput] = useState('');
   const [page, setPage] = useState(1);
   const rowsQ = useFetch(`/api/datasets/${id}/rows?${new URLSearchParams({ f, q, page })}`);
   const [busy, setBusy] = useState(false);
@@ -87,7 +87,6 @@ function DatasetDetailFor({ dept, id, manage, admin }) {
   }
 
   function setFilter(k) { setF(k); setPage(1); }
-  function search(e) { e.preventDefault(); setQ(qInput.trim()); setPage(1); }
 
   const head = dsQ.data && facetsQ.data;
   if (!head) {
@@ -151,15 +150,10 @@ function DatasetDetailFor({ dept, id, manage, admin }) {
         </Card>
       </div>
       <div className="mt">
-        <Card title={`Leads · ${total}`} action={
-          <div className="toolbar" style={{ marginBottom: 0 }}>
-            {FILTERS.map(([k, label]) => (
-              <button key={k} type="button" className={k === f ? 'btn-primary' : 'btn-ghost'} onClick={() => setFilter(k)}>{label}</button>
-            ))}
-            <form onSubmit={search}>
-              <input type="search" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="phone / name / society" />
-            </form>
-          </div>}>
+        <Card title="Leads">
+          <FilterStrip q={q} onSearch={(v) => { setQ(v); setPage(1); }} placeholder="Search phone / name / society…"
+            tabs={{ options: FILTERS, value: f, onChange: setFilter }} values={{}} onApply={() => {}}
+            total={total} page={page} per={PER} onPage={setPage} onReload={rowsQ.reload} loading={rowsQ.loading} />
           <PageState loading={rowsQ.loading} error={rowsQ.error} onRetry={rowsQ.reload} />
           {rowsQ.data && !rows.length && <Empty>No rows match.</Empty>}
           {rows.length > 0 && (
@@ -192,15 +186,6 @@ function DatasetDetailFor({ dept, id, manage, admin }) {
                   ))}
                 </tbody>
               </table>
-            </div>
-          )}
-          {total > PER && (
-            <div className="pager">
-              <span>Page {page} of {Math.ceil(total / PER)}</span>
-              <span>
-                <button type="button" className="btn-ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>← Prev</button>{' '}
-                <button type="button" className="btn-ghost" disabled={page * PER >= total} onClick={() => setPage(page + 1)}>Next →</button>
-              </span>
             </div>
           )}
         </Card>

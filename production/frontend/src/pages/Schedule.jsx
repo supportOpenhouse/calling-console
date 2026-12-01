@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { toast } from '../utils/toast.js';
 import { canAdminDept, canManageDept, fmtIST, userDepts } from '../utils/format.js';
 import { PageHead, PageState, Card, Empty, Why } from '../components/ui.jsx';
+import { IconReload } from '../components/icons.jsx';
 
 // IST is a fixed UTC+5:30 (no DST), so day math is done on a +330 min shifted UTC clock.
 const IST_MIN = 330;
@@ -97,7 +98,7 @@ function ScheduleFor({ dept, monday, manage, admin }) {
     <>
       <PageHead title="Schedule"
         sub={`${cfg.name} window ${cfg.window_start}–${cfg.window_end} IST · ${cfg.line_share} lines`}
-        actions={<>{nav}{manage && <button type="button" className="btn-primary" disabled={busy} onClick={replan}>{busy ? 'Planning…' : 'Re-plan'}</button>}</>} />
+        actions={<>{nav}{manage && <button type="button" className="btn-primary" disabled={busy} onClick={replan}><IconReload size={16} /> {busy ? 'Planning…' : 'Re-plan'}</button>}</>} />
       <Card title={`${fmtIST(from).slice(0, 6)} – ${fmtIST(to).slice(0, 6)}`}>
         <div className="sched-scroll">
           <div className="sched-grid">

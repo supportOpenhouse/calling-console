@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { fmtIST } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
 import { PageHead, PageState, Card, Table, Empty, Modal } from '../components/ui.jsx';
+import { IconPlus, IconReload } from '../components/icons.jsx';
 
 export default function Agents() {
   const { user } = useAuth();
@@ -40,8 +41,8 @@ export default function Agents() {
       <PageHead title="Agents"
         actions={user.role === 'ADMIN' && (
           <span style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn-ghost" disabled={busy} onClick={refresh}>Refresh from Bolna</button>
-            <button type="button" className="btn-primary" onClick={() => setCreating(true)}>New agent</button>
+            <button type="button" className="btn-ghost" disabled={busy} onClick={refresh}><IconReload size={16} /> Refresh from Bolna</button>
+            <button type="button" className="btn-primary" onClick={() => setCreating(true)}><IconPlus size={16} /> New agent</button>
           </span>
         )} />
       {creating && <NewAgent agents={q.data?.items ?? []} onClose={() => setCreating(false)} />}

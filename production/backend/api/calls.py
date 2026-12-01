@@ -41,15 +41,25 @@ def _ist_day(name: str) -> datetime:
     return datetime(d.year, d.month, d.day, tzinfo=IST)
 
 
-def _filters(dept: str) -> tuple[str, list]:
-    """WHERE clause (without the keyword) for the department's calls and the request filters."""
-    a = request.args
+def _scope(dept: str) -> tuple[list[str], list]:
+    """WHERE parts + params for the department's calls the user may see."""
     where = ["(k.vertical = %s OR (c.campaign_id IS NULL AND a.vertical IN (%s, 'BOTH')))"]
     params = [dept, dept]
     restriction = rbac.use_case_restriction(g.user)
     if restriction is not None:  # a call without a use case stays visible (rbac.can_see_use_case)
         where.append("(c.campaign_id IS NULL OR k.use_case_id = ANY(%s))")
         params.append(restriction)
+    return where, params
+
+
+def _filters(dept: str) -> tuple[str, list]:
+    """WHERE clause (without the keyword) for the department's calls and the request filters."""
+    a = request.args
+    where, params = _scope(dept)
+    if a.get("source"):
+        if a["source"] not in ("console", "previous"):
+            raise bad_request("source must be console or previous")
+        where.append("c.campaign_id IS NULL" if a["source"] == "previous" else "c.campaign_id IS NOT NULL")
     for arg, col in (("agent_id", "c.agent_id"), ("campaign_id", "c.campaign_id"), ("tag", "c.tag")):
         if a.get(arg):
             where.append(f"{col} = %s")
@@ -70,6 +80,37 @@ def _filters(dept: str) -> tuple[str, list]:
         where.append("(c.phone ILIKE %s OR l.name ILIKE %s OR c.transcript ILIKE %s)")
         params += [f"%{q}%"] * 3
     return " AND ".join(where), params
+
+
+# facet -> (value, label) SQL; each counted over the department's calls the user may see, other filters ignored
+_FACETS = {
+    "source": ("CASE WHEN c.campaign_id IS NULL THEN 'previous' ELSE 'console' END", None),
+    "agent_id": ("c.agent_id::text", "a.name"),
+    "campaign_id": ("c.campaign_id::text", "k.name"),
+    "outcome": ("c.outcome", None),
+    "tag": ("c.tag", None),
+}
+
+
+@bp.get("/departments/<slug>/calls/facets")
+@require_auth()
+def call_facets(slug):
+    """Every filter value that occurs in the department's calls, with its count: the filters only offer real ones."""
+    dept = rbac.dept_from_slug(slug)
+    rbac.require(g.user, "view", dept)
+    where, params = _scope(dept)
+    conn = get_conn()
+    try:
+        out = {}
+        with conn.cursor() as cur:
+            for key, (value, label) in _FACETS.items():
+                cur.execute(f"SELECT {value} AS value, {label or value} AS label, count(*) AS n {_FROM} "
+                            f"WHERE {' AND '.join(where)} AND {value} IS NOT NULL "
+                            f"GROUP BY 1, 2 ORDER BY count(*) DESC, 2", params)
+                out[key] = cur.fetchall()
+        return jsonify(out)
+    finally:
+        conn.close()
 
 
 @bp.get("/departments/<slug>/calls")

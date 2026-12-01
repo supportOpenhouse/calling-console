@@ -52,6 +52,15 @@ def test_calls_list_scoped_to_dept(client, conn):
     assert client.get("/api/departments/supply/calls?outcome=BAD", headers=h).status_code == 400
     assert client.get("/api/departments/supply/calls?from=2026-11-11", headers=h).get_json()["total"] == 0
     assert client.get("/api/departments/supply/calls?from=2026-11-10&to=2026-11-10", headers=h).get_json()["total"] == 2
+    assert client.get("/api/departments/supply/calls?source=previous", headers=h).get_json()["total"] == 1
+    assert client.get("/api/departments/supply/calls?source=console", headers=h).get_json()["total"] == 1
+    assert client.get("/api/departments/supply/calls?source=x", headers=h).status_code == 400
+    f = client.get("/api/departments/supply/calls/facets", headers=h).get_json()  # only values the calls have
+    assert sorted((x["value"], x["n"]) for x in f["source"]) == [("console", 1), ("previous", 1)]
+    assert f["agent_id"] == [{"value": sa["id"], "label": sa["name"], "n": 2}]
+    assert f["campaign_id"] == [{"value": sc["id"], "label": sc["name"], "n": 1}]
+    assert f["outcome"] == [{"value": "CONNECTED", "label": "CONNECTED", "n": 2}] and f["tag"] == []
+    assert client.get("/api/departments/demand/calls/facets", headers=h).status_code == 403
 
 
 def test_calls_list_use_case_restriction(client, conn):
