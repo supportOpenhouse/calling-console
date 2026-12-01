@@ -25,10 +25,10 @@ function condition(r) {
   return parts.length ? parts : ['pick a tag / outcome'];
 }
 
-function Box({ id, k, title, lines, tone, selected, onSelect, muted, children, boxRef }) {
+function Box({ id, k, title, lines, tone, selected, onSelect, muted, tip, children, boxRef }) {
   const click = onSelect && k ? () => onSelect(k) : undefined;
   return (
-    <div ref={boxRef} data-node={id}
+    <div ref={boxRef} data-node={id} data-tip={tip}
       className={`wf-node ${tone ? `wf-${tone}` : ''} ${selected ? 'wf-sel' : ''} ${muted ? 'wf-muted' : ''} ${click ? 'wf-click' : ''}`}
       onClick={click} role={click ? 'button' : undefined} tabIndex={click ? 0 : undefined}
       onKeyDown={click ? (e) => { if (e.key === 'Enter') click(); } : undefined}>
@@ -124,8 +124,8 @@ export default function WorkflowGraph({
           row += 1;
           return (
             <div key={d.id} className="wf-branch" style={{ gridRow: row }}>
-              <Box id={`${d.id}c`} title="Use case" lines={d.cond.length > 3 ? [...d.cond.slice(0, 3), `+${d.cond.length - 3} more`] : d.cond} muted />
-              <div className="wf-actions"><Box id={`${d.id}a`} title={d.act} tone={d.tone} muted /></div>
+              <Box id={`${d.id}c`} tip="fixed, not editable" title="Use case" lines={d.cond.length > 3 ? [...d.cond.slice(0, 3), `+${d.cond.length - 3} more`] : d.cond} muted />
+              <div className="wf-actions"><Box id={`${d.id}a`} tip="fixed, not editable" title={d.act} tone={d.tone} muted /></div>
             </div>
           );
         })}

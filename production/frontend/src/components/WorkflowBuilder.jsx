@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { api } from '../api/client.js';
 import { useFetch } from '../api/useFetch.js';
 import { ATTEMPTS, CAP, DELAY_HOURS, EVERY_MINUTES, MultiSelect, OptionSelect, PRIORITY, REDIAL_AFTER, TagPicker, minutesLabel } from './Pickers.jsx';
-import { Card } from './ui.jsx';
+import { Card, Why } from './ui.jsx';
 import WorkflowGraph from './WorkflowGraph.jsx';
 import RedialPolicyFields from './RedialPolicyFields.jsx';
 
@@ -317,7 +317,7 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], s
               </div>
             )}
             <div className="toolbar" style={{ marginTop: 14, marginBottom: 0 }}>
-              <button type="button" className="btn-ghost" onClick={doPreview} disabled={busy || !datasetId}>Preview selection</button>
+              <Why reason={!datasetId && 'Pick a dataset first.'}><button type="button" className="btn-ghost" onClick={doPreview} disabled={busy || !datasetId}>Preview selection</button></Why>
               {preview && <span>{preview.selected.toLocaleString('en-IN')} leads would be dialed · {preview.cooled} skipped by the cooling guard</span>}
             </div>
             {agent && agent.variables.length > 0 && ds && (
@@ -397,7 +397,9 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], s
           {!isStep && <div>Data: {ds?.name ?? '—'}</div>}
           <div>Rules: {rules.length}</div>
         </div>
-        <button type="button" className="btn-primary" style={{ width: '100%' }} disabled={busy || !name.trim() || noMatch} onClick={submit}>{editId ? 'Save changes' : 'Create workflow'}</button>
+        <Why block reason={!name.trim() ? 'Give the workflow a name (Purpose).' : noMatch ? 'A follow-up step needs at least one tag (Trigger).' : null}>
+          <button type="button" className="btn-primary" style={{ width: '100%' }} disabled={busy || !name.trim() || noMatch} onClick={submit}>{editId ? 'Save changes' : 'Create workflow'}</button>
+        </Why>
         <div className="page-hint">Saving does not dial anyone. Start a run from the workflow page, or let the trigger do it.</div>
       </aside>
     </div>

@@ -20,6 +20,17 @@ function initials(name, email) {
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 
+// A click anywhere on a table row opens the row's first link (its record), unless it lands on a control or a link
+// of its own, or the user is selecting text. Ctrl/Cmd-click opens it in a new tab.
+function openRow(e) {
+  if (e.button !== 0 || e.target.closest('a, button, input, select, textarea, label, summary, [role="button"]')) return;
+  if (window.getSelection()?.toString()) return;
+  const a = e.target.closest('.data-table tbody tr')?.querySelector('a[href]');
+  if (!a) return;
+  if (e.metaKey || e.ctrlKey) window.open(a.href, '_blank', 'noopener');
+  else a.click();
+}
+
 export default function Layout() {
   const { user, logout } = useAuth();
   const { theme, toggle } = useTheme();
@@ -124,7 +135,7 @@ export default function Layout() {
             </>
           )}
         </header>
-        <main className="main"><TitleSlot.Provider value={titleSlot}><Outlet /></TitleSlot.Provider></main>
+        <main className="main" onClick={openRow}><TitleSlot.Provider value={titleSlot}><Outlet /></TitleSlot.Provider></main>
       </div>
       <LiveNotices dept={dept} />
     </div>

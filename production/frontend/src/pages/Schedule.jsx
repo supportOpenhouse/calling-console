@@ -5,7 +5,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { toast } from '../utils/toast.js';
 import { canAdminDept, canManageDept, fmtIST, userDepts } from '../utils/format.js';
-import { PageHead, PageState, Card, Empty } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Empty, Why } from '../components/ui.jsx';
 
 // IST is a fixed UTC+5:30 (no DST), so day math is done on a +330 min shifted UTC clock.
 const IST_MIN = 330;
@@ -166,8 +166,9 @@ function RunControls({ r, admin, busy, onPriority, onCancel }) {
     <span className="sched-ctl">
       {admin && <>
         <input type="number" min={1} max={9} value={raw} aria-label="Priority" onChange={(e) => setRaw(e.target.value)} />
-        <button type="button" className="btn-ghost" disabled={busy || p === null || p === r.priority} onClick={() => onPriority(r, p)}
-          title={p === null ? 'Priority is a whole number from 1 to 9' : undefined}>Set</button>
+        <Why reason={p === null ? 'Priority is a whole number from 1 to 9.' : p === r.priority ? 'That is already its priority.' : null}>
+          <button type="button" className="btn-ghost" disabled={busy || p === null || p === r.priority} onClick={() => onPriority(r, p)}>Set</button>
+        </Why>
       </>}
       <button type="button" className="btn-danger" disabled={busy} onClick={() => onCancel(r)}>Cancel</button>
     </span>

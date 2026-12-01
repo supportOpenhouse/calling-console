@@ -5,7 +5,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { canAdminDept } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
-import { PageHead, PageState, Card } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Why } from '../components/ui.jsx';
 
 export default function DeptSettings() {
   const { dept } = useParams();
@@ -56,7 +56,7 @@ function Form({ dept, initial, reload }) {
         <div><label>Cooling days (0 to 90)</label><input type="number" min={0} max={90} value={v.cooling_days} onChange={(e) => set('cooling_days', e.target.value)} /></div>
       </div>
       <div style={{ marginTop: 18 }}>
-        <button type="button" className="btn-primary" disabled={busy || !v.name.trim()} onClick={save}>Save</button>
+        <Why reason={!v.name.trim() && 'The department needs a name.'}><button type="button" className="btn-primary" disabled={busy || !v.name.trim()} onClick={save}>Save</button></Why>
       </div>
     </Card>
   );

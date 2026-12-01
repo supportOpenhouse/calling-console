@@ -4,7 +4,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { fmtIST, uploadSizeError } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
-import { PageHead, PageState, Card, Table, Empty, Modal } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Table, Empty, Modal, Why } from '../components/ui.jsx';
 
 // Bolna knowledge bases: every endpoint of their knowledgebase API (list, get, create, delete). Bolna has no update.
 const DEFAULTS = { chunk_size: '512', similarity_top_k: '15', overlapping: '128' }; // Bolna's documented defaults
@@ -138,7 +138,7 @@ function KbLists({ owner, onDone }) {
     );
     return (
       <Card key={l.key} title={`${l.title} · ${l.file_name}`}
-        action={owner && q.data.enabled && <button type="button" className="btn-ghost" disabled={running || queued.includes(l.key)} onClick={() => refresh(l.key)}>Refresh now</button>}>
+        action={owner && q.data.enabled && <Why reason={running ? 'A refresh is already running.' : queued.includes(l.key) ? 'Already queued: it runs within a minute.' : null}><button type="button" className="btn-ghost" disabled={running || queued.includes(l.key)} onClick={() => refresh(l.key)}>Refresh now</button></Why>}>
         {line}
         {l.agents.length > 0 && <div className="muted">Always on: {l.agents.join(', ')}</div>}
       </Card>

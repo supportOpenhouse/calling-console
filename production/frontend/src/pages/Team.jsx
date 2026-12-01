@@ -5,7 +5,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { canAdminDept } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
-import { PageHead, PageState, Card, Table, Modal } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Table, Modal, Why } from '../components/ui.jsx';
 
 const ROLE_LABEL = { ADMIN: 'Product owner', HEAD: 'Department head', MANAGER: 'Manager', VIEWER: 'Viewer' };
 const vLabel = (v) => (v === 'BOTH' ? 'Both' : v.toLowerCase());
@@ -91,7 +91,7 @@ function MemberForm({ m, isOwner, dept, ucs, onClose, onSaved }) {
   return (
     <Modal open onClose={onClose} title={m ? `Edit ${m.email}` : 'Add a person'}>
       <div className="form-grid">
-        <div className="form-wide-2"><label>Email (@openhouse.in)</label><input value={v.email} disabled={!!m} onChange={(e) => set('email', e.target.value)} placeholder="name@openhouse.in" /></div>
+        <div className="form-wide-2"><label>Email (@openhouse.in)</label><Why block reason={m && 'An email cannot be changed: add a new user instead.'}><input value={v.email} disabled={!!m} onChange={(e) => set('email', e.target.value)} placeholder="name@openhouse.in" /></Why></div>
         <div>
           <label>Role</label>
           <select value={v.role} onChange={(e) => set('role', e.target.value)}>
@@ -117,7 +117,7 @@ function MemberForm({ m, isOwner, dept, ucs, onClose, onSaved }) {
         <div className="form-wide-2"><label><input type="checkbox" checked={v.active} onChange={(e) => set('active', e.target.checked)} /> Active</label></div>
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
-        <button type="button" className="btn-primary" disabled={busy || !v.email.trim()} onClick={save}>{m ? 'Save' : 'Add'}</button>
+        <Why reason={!v.email.trim() && 'Enter an @openhouse.in email.'}><button type="button" className="btn-primary" disabled={busy || !v.email.trim()} onClick={save}>{m ? 'Save' : 'Add'}</button></Why>
         <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
       </div>
     </Modal>

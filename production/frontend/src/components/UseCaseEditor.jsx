@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client.js';
 import { toast } from '../utils/toast.js';
-import { Modal } from './ui.jsx';
+import { Modal, Why } from './ui.jsx';
 import { useFetch } from '../api/useFetch.js';
 import { OptionSelect, PRIORITY, TagPicker } from './Pickers.jsx';
 
@@ -74,7 +74,7 @@ export default function UseCaseEditor({ dept, uc, agents, onClose, onSaved }) {
         ))}
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
-        <button type="button" className="btn-primary" disabled={busy || !v.name.trim()} onClick={save}>{uc ? 'Save' : 'Add use case'}</button>
+        <Why reason={!v.name.trim() && 'Give the use case a name.'}><button type="button" className="btn-primary" disabled={busy || !v.name.trim()} onClick={save}>{uc ? 'Save' : 'Add use case'}</button></Why>
         <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
       </div>
     </Modal>

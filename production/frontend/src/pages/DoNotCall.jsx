@@ -5,7 +5,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { fmtIST, queuedWarning } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
-import { PageHead, PageState, Card, Table } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Table, Why } from '../components/ui.jsx';
 
 const SOURCE = {
   use_case_tag: 'Use case DNC tag',
@@ -81,7 +81,7 @@ export default function DoNotCall() {
         <form className="toolbar" onSubmit={add}>
           <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="phone number" required />
           <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="reason (optional)" />
-          <button type="submit" className="btn-danger" disabled={busy || !phone.trim()}>Block everywhere</button>
+          <Why reason={!phone.trim() && 'Enter a phone number.'}><button type="submit" className="btn-danger" disabled={busy || !phone.trim()}>Block everywhere</button></Why>
         </form>
       )}
       <div className="toolbar">

@@ -431,6 +431,7 @@ a.sidebar-user { text-decoration: none; }
 .data-th-active { color: var(--brand-strong); }
 .data-table td { padding: 11px 12px; border-bottom: 1px solid var(--hairline); color: var(--text-2); }
 .data-table tr:hover td { background: var(--surface-2); }
+.data-table tbody tr:has(a[href]) { cursor: pointer; }
 .usr-inactive { opacity: .5; }
 .role-select { width: auto; padding: 6px 10px; }
 .btn-edit { background: var(--surface-3); border: 1px solid var(--border); border-radius: 7px; padding: 5px 11px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
@@ -642,3 +643,12 @@ a.bar-row:hover { opacity: .8; }
 .wf-link { border: 0; background: none; padding: 0; margin-top: 4px; color: var(--brand); font-size: 12px; cursor: pointer; }
 .wf-add { position: relative; z-index: 1; }
 .wf-panel { position: sticky; top: 16px; }
+.wf-node[data-tip] { cursor: not-allowed; }
+.wf-node[data-tip]:hover { opacity: 1; }
+.wf-node[data-tip]:hover::after { content: attr(data-tip); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: inherit; background: color-mix(in srgb, var(--surface) 95%, transparent); color: var(--text); font-size: 12px; font-weight: 600; pointer-events: none; }
+
+/* Why (components/ui.jsx): reason a control is disabled, shown on hover */
+.why { position: relative; display: inline-block; }
+.why-block { display: block; }
+.why > :disabled { pointer-events: none; }
+.why:hover::after { content: attr(data-why); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); width: max-content; max-width: 260px; padding: 5px 9px; border-radius: 6px; background: var(--text); color: var(--surface); font-size: 12px; font-weight: 500; line-height: 1.35; text-align: center; white-space: normal; pointer-events: none; z-index: 1300; }

@@ -5,7 +5,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { canManageDept, fmtDur, fmtHangup, fmtIST, queuedWarning, userDepts } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
-import { PageHead, PageState, Card, OutcomeBadge, SourceBadge, TagBadge } from '../components/ui.jsx';
+import { PageHead, PageState, Card, OutcomeBadge, SourceBadge, TagBadge, Why } from '../components/ui.jsx';
 import RecordingPlayer from '../components/RecordingPlayer.jsx';
 
 // Port of parseTranscript in the old console: "assistant: …" / "user: …" lines, continuation lines join the last turn.
@@ -146,7 +146,7 @@ function CallView({ data, dept, manage, reload }) {
                     {!newTag && <option value="">select…</option>}
                     {tagOptions.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
-                  <button type="button" className="btn-primary" disabled={busy || !newTag || newTag === c.tag} onClick={saveTag}>Save</button>
+                  <Why reason={!newTag ? 'Pick a tag first.' : newTag === c.tag ? 'That is already the tag.' : null}><button type="button" className="btn-primary" disabled={busy || !newTag || newTag === c.tag} onClick={saveTag}>Save</button></Why>
                 </div>
                 <button type="button" className="btn-danger" disabled={busy} onClick={markDnc}>Mark DNC</button>
               </div>

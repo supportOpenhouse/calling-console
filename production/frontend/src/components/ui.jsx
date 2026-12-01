@@ -155,3 +155,10 @@ export function PageState({ loading, error, onRetry }) {
   if (loading) return <div className="muted">Loading…</div>;
   return null;
 }
+
+// Hover reason for a disabled control: reason = text while it can't be used, falsy = no wrapper.
+// The wrapper takes the hover, since a disabled button gets no mouse events.
+export function Why({ reason, block = false, children }) {
+  if (!reason) return children;
+  return <span className={`why ${block ? 'why-block' : ''}`} data-why={reason}>{children}</span>;
+}

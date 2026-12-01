@@ -4,6 +4,7 @@ import { useFetch } from '../api/useFetch.js';
 import { toast } from '../utils/toast.js';
 import { dialTime, dialTimeText, fmtIST } from '../utils/format.js';
 import RedialPolicyFields from './RedialPolicyFields.jsx';
+import { Why } from './ui.jsx';
 
 // campaign = the campaign row. head = head of the department or owner (may start now); owner = may delete.
 // onChanged reloads the page data; onDeleted leaves the page.
@@ -96,9 +97,9 @@ export default function CampaignControls({ campaign, head, owner, onChanged, onD
           <button type="button" className="btn-primary" disabled={busy} onClick={() => plan()}>Queue on the calendar (next free slot)</button>
           <div style={{ display: 'flex', gap: 8 }}>
             <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Plan from (your local time)" />
-            <button type="button" className="btn-ghost" disabled={busy || !when} onClick={() => plan(new Date(when).toISOString())}>Plan</button>
+            <Why reason={!when && 'Pick a date and time first.'}><button type="button" className="btn-ghost" disabled={busy || !when} onClick={() => plan(new Date(when).toISOString())}>Plan</button></Why>
           </div>
-          {head && <button type="button" className="btn-ghost" disabled={busy || !deptQ.data} onClick={start}>Dial immediately (bypass calendar)</button>}
+          {head && <Why reason={!deptQ.data && 'Loading department settings…'}><button type="button" className="btn-ghost" disabled={busy || !deptQ.data} onClick={start}>Dial immediately (bypass calendar)</button></Why>}
         </>
       )}
       {(s === 'RUNNING' || s === 'SCHEDULED') && (
@@ -109,7 +110,7 @@ export default function CampaignControls({ campaign, head, owner, onChanged, onD
       )}
       {s === 'PAUSED' && (
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="btn-primary" disabled={busy || !deptQ.data} onClick={resume}>Resume</button>
+          <Why reason={!deptQ.data && 'Loading department settings…'}><button type="button" className="btn-primary" disabled={busy || !deptQ.data} onClick={resume}>Resume</button></Why>
           <button type="button" className="btn-danger" disabled={busy} onClick={stop}>Stop</button>
         </div>
       )}
@@ -126,7 +127,7 @@ export default function CampaignControls({ campaign, head, owner, onChanged, onD
             ? <RedialPolicyFields value={policy} onChange={setPolicy}
               numbers={numbers.data.items.filter((n) => n.active && n.number !== campaign.from_number).map((n) => n.number)} />
             : <div className="muted">Loading…</div>}
-          <div className="mt"><button type="button" className="btn-primary" disabled={busy || !numbers.data} onClick={savePolicy}>Save policy</button></div>
+          <div className="mt"><Why reason={!numbers.data && 'Loading calling numbers…'}><button type="button" className="btn-primary" disabled={busy || !numbers.data} onClick={savePolicy}>Save policy</button></Why></div>
         </div>
       )}
       {canDelete && <button type="button" className="btn-danger" disabled={busy} onClick={remove}>Delete campaign</button>}

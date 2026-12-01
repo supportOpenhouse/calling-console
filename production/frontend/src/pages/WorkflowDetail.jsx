@@ -5,7 +5,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { toast } from '../utils/toast.js';
 import { canAdminDept, canManageDept, describeTrigger, fmtIST, pct, userDepts } from '../utils/format.js';
-import { PageHead, PageState, Card, Stat, Empty } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Stat, Empty, Why } from '../components/ui.jsx';
 import WorkflowBuilder from '../components/WorkflowBuilder.jsx';
 import WorkflowGraph from '../components/WorkflowGraph.jsx';
 
@@ -120,7 +120,7 @@ function WorkflowDetailFor({ dept, id, manage, admin }) {
                   <button type="button" className="btn-primary" disabled={busy} onClick={() => run()}>Run now (next free slot)</button>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Plan for (your local time)" />
-                    <button type="button" className="btn-ghost" disabled={busy || !when} onClick={() => run(new Date(when).toISOString())}>Plan</button>
+                    <Why reason={!when && 'Pick a date and time first.'}><button type="button" className="btn-ghost" disabled={busy || !when} onClick={() => run(new Date(when).toISOString())}>Plan</button></Why>
                   </div>
                   <label style={{ fontWeight: 400 }}><input type="checkbox" checked={ignoreCooling} onChange={(e) => setIgnoreCooling(e.target.checked)} /> Ignore the cooling guard this time</label>
                 </>}

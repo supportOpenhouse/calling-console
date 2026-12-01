@@ -5,7 +5,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { canManageDept, fmtIST } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
-import { PageHead, PageState, Card } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Why } from '../components/ui.jsx';
 import AgentBolna from '../components/AgentBolna.jsx';
 
 export default function AgentDetail() {
@@ -176,7 +176,7 @@ function PromptEditor({ agent, onSaved }) {
       <div className="prompt-foot">
         <span className="muted">{p.length.toLocaleString()} chars</span>
         <span>
-          <button type="button" className="btn-primary" disabled={busy || !p.trim()} onClick={push}>Push to Bolna</button>{' '}
+          <Why reason={!p.trim() && 'The prompt is empty.'}><button type="button" className="btn-primary" disabled={busy || !p.trim()} onClick={push}>Push to Bolna</button></Why>{' '}
           <button type="button" className="btn-ghost" onClick={() => setEdit(false)}>Cancel</button>
         </span>
       </div>
@@ -216,7 +216,7 @@ function TestCall({ agent, numbers }) {
         <div key={x} className="form-wide-2"><label>{x}</label>
           <input value={vars[x]} onChange={(e) => setVars((p) => ({ ...p, [x]: e.target.value }))} /></div>
       ))}
-      <div className="form-wide-2"><button type="button" className="btn-primary" disabled={busy || !to || !from} onClick={place}>Place test call</button></div>
+      <div className="form-wide-2"><Why reason={!to ? 'Enter the number to call.' : !from ? 'Pick the number to call from.' : null}><button type="button" className="btn-primary" disabled={busy || !to || !from} onClick={place}>Place test call</button></Why></div>
     </div>
   );
 }

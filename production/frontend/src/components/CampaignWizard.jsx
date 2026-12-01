@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { upload } from '../api/client.js';
 import { toast } from '../utils/toast.js';
 import { uploadSizeError } from '../utils/format.js';
-import { Card } from './ui.jsx';
+import { Card, Why } from './ui.jsx';
 import RedialPolicyFields from './RedialPolicyFields.jsx';
 
 const START_MODES = [
@@ -140,7 +140,7 @@ export default function CampaignWizard({ dept, data }) {
               <input type="file" accept=".csv,.xlsx,.xls" onChange={(e) => { setFile(e.target.files[0] ?? null); setPreview(null); setStep(1); }} />
             </div>
           </div>
-          {step === 1 && <div className="mt"><button type="button" className="btn-primary" disabled={busy || !file} onClick={readFile}>{busy ? 'Reading…' : 'Read file →'}</button></div>}
+          {step === 1 && <div className="mt"><Why reason={!file && 'Choose a CSV or Excel file first.'}><button type="button" className="btn-primary" disabled={busy || !file} onClick={readFile}>{busy ? 'Reading…' : 'Read file →'}</button></Why></div>}
         </Card>
         {preview && (
           <Card title={`2 · Map columns · ${preview.total.toLocaleString('en-IN')} rows`}>
@@ -155,7 +155,7 @@ export default function CampaignWizard({ dept, data }) {
               <label style={{ fontWeight: 400 }}><input type="checkbox" checked={speakBhk} onChange={(e) => setSpeakBhk(e.target.checked)} /> Convert BHK to spoken form (3 BHK → थ्री बी एच के) so the voice says it right</label>
             )}
             {unmapped.length > 0 && <div className="page-hint">Unmapped: {unmapped.join(', ')}. These are sent empty.</div>}
-            {step === 2 && <div className="mt"><button type="button" className="btn-primary" disabled={!columnMap.phone} onClick={() => setStep(3)}>Redial rules →</button></div>}
+            {step === 2 && <div className="mt"><Why reason={!columnMap.phone && 'Pick which column holds the phone number.'}><button type="button" className="btn-primary" disabled={!columnMap.phone} onClick={() => setStep(3)}>Redial rules →</button></Why></div>}
           </Card>
         )}
         {step >= 3 && (
@@ -178,7 +178,7 @@ export default function CampaignWizard({ dept, data }) {
             <div className="muted">
               {agent?.name ?? '—'} · from {fromNumber || '—'} · {preview ? `${preview.total} rows` : 'no file read yet'} · up to {policy.max_attempts} attempts, {policy.window_start}–{policy.window_end} IST
             </div>
-            <button type="button" className="btn-primary" disabled={busy || step < 3} onClick={submit}>{busy ? 'Working…' : label}</button>
+            <Why reason={step < 3 && 'Finish the steps above first.'}><button type="button" className="btn-primary" disabled={busy || step < 3} onClick={submit}>{busy ? 'Working…' : label}</button></Why>
             {step < 3 && <div className="muted">Finish the steps on the left first.</div>}
           </div>
         </Card>

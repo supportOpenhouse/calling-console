@@ -3,7 +3,7 @@ import { api } from '../api/client.js';
 import { useFetch } from '../api/useFetch.js';
 import { fmtIST } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
-import { Card, Modal, PageState, Table } from './ui.jsx';
+import { Card, Modal, PageState, Table, Why } from './ui.jsx';
 
 // Owner tools for one agent on Bolna (agent v2 API, all but delete): partial edit (PATCH), the full configuration
 // (PUT / save as version), versions, pronunciation status and stopping queued calls.
@@ -232,7 +232,7 @@ function VersionModal({ base, v, onClose, onSaved }) {
           <div className="mt" style={{ display: 'flex', gap: 8 }}>
             {v.is_current
               ? <span className="muted">The live version: edit it under Full configuration.</span>
-              : <button type="button" className="btn-primary" disabled={busy || text === null} onClick={save}>Save version</button>}
+              : <Why reason={text === null && 'Edit the text first: nothing has changed.'}><button type="button" className="btn-primary" disabled={busy || text === null} onClick={save}>Save version</button></Why>}
             <button type="button" className="btn-ghost" onClick={onClose}>Close</button>
           </div>
         </>
