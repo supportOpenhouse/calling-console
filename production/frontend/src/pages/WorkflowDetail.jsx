@@ -8,7 +8,7 @@ import { canAdminDept, canManageDept, describeTrigger, fmtIST, pct, userDepts } 
 import { PageHead, PageState, Card, Stat, Empty, Why } from '../components/ui.jsx';
 import WorkflowBuilder from '../components/WorkflowBuilder.jsx';
 import WorkflowGraph from '../components/WorkflowGraph.jsx';
-import { IconEdit, IconPlus } from '../components/icons.jsx';
+import { IconCopy, IconEdit, IconPlus } from '../components/icons.jsx';
 import BudgetLine from '../components/BudgetLine.jsx';
 import { startInChunks } from '../utils/chunks.js';
 
@@ -93,6 +93,7 @@ function WorkflowDetailFor({ dept, id, manage, admin }) {
         actions={<>
           {back}
           {manage && <button type="button" className="btn-ghost" onClick={() => setSp({ edit: '1' })}><IconEdit size={16} /> Edit</button>}
+          {manage && <Link to={`/d/${dept}/workflows/new?copy=${wf.id}`} className="btn-ghost"><IconCopy size={16} /> Replicate</Link>}
           {manage && !isStep && <Link to={`/d/${dept}/workflows/new?parent=${wf.id}`} className="btn-ghost"><IconPlus size={16} /> Follow-up step</Link>}
         </>} />
       <div className="grid-6" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>

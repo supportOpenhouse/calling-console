@@ -94,17 +94,25 @@ function WorkflowNewFor({ dept }) {
   const [sp] = useSearchParams();
   const q = useFetch(`/api/departments/${dept}/builder-data`);
   const wfQ = useFetch(`/api/departments/${dept}/workflows`);
-  const head = <PageHead title="New workflow"
-    actions={<Link to={`/d/${dept}/workflows`} className="btn-ghost">Cancel</Link>} />;
-  if (!q.data || !wfQ.data) {
-    return <>{head}<PageState loading={!q.error && !wfQ.error} error={q.error || wfQ.error} onRetry={() => { q.reload(); wfQ.reload(); }} /></>;
+  // ?copy=<id>: Replicate -- the builder opens on a copy of that workflow; saving creates a new one
+  const copyId = sp.get('copy');
+  const srcQ = useFetch(copyId ? `/api/workflows/${copyId}` : null);
+  const src = srcQ.data?.workflow;
+  const head = <PageHead title={copyId ? `Replicate · ${src?.name ?? ''}` : 'New workflow'}
+    actions={<Link to={copyId ? `/d/${dept}/workflows/${copyId}` : `/d/${dept}/workflows`} className="btn-ghost">Cancel</Link>} />;
+  if (!q.data || !wfQ.data || (copyId && !src)) {
+    return <>{head}<PageState loading={!q.error && !wfQ.error && !srcQ.error} error={q.error || wfQ.error || srcQ.error}
+      onRetry={() => { q.reload(); wfQ.reload(); srcQ.reload(); }} /></>;
   }
   const data = q.data;
   if (!data.use_cases.length) return <>{head}<Card>Define a use case first: <Link to={`/d/${dept}/use-cases`}>Use cases</Link>.</Card></>;
   if (!data.agents.length) return <>{head}<Card>No agents are assigned to this department yet. Set the vertical on the <Link to="/agents">Agents</Link> page.</Card></>;
 
   const parent = sp.get('parent');
-  const initial = {
+  // A copy starts OFF so it can't fire (a schedule, or a second ON_NEW_LEAD on the same dataset) before it's changed.
+  // Its follow-up steps are not copied. No id: the builder creates.
+  const { id: _id, step_order: _order, ...copy } = src ?? {};
+  const initial = src ? { ...copy, name: `${src.name} (copy)`, active: false } : {
     redial_policy: data.default_policy,
     ...(sp.get('dataset_id') ? { dataset_id: sp.get('dataset_id') } : {}),
     ...(parent ? { parent_id: parent, trigger: { type: 'AFTER_STEP', delay_hours: 48, when_tags: data.use_cases[0].tag_taxonomy.good } } : {}),
