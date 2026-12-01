@@ -13,8 +13,8 @@ export default function BudgetLine({ agentId, dials }) {
   if (b.blocked_since) {
     return (
       <div className="budget-line budget-bad">
-        Dialling is blocked: Bolna refused a call for low balance ({usd(b.wallet)} left). Top up Bolna; runs start again
-        once the balance goes up.
+        Dialling is blocked: Bolna refused calls for low balance at {b.blocked_since} with {usd(b.wallet)} in the wallet.
+        Top up Bolna; runs start again once the balance goes up.
       </div>
     );
   }
@@ -22,6 +22,7 @@ export default function BudgetLine({ agentId, dials }) {
   return (
     <div className={`budget-line ${over ? 'budget-warn' : ''}`}>
       Bolna balance <strong>{usd(b.wallet)}</strong>
+      {b.floor > 0 && <> ({usd(b.usable)} usable · Bolna refuses calls below {usd(b.floor)})</>}
       {b.per_dial === null ? ' · no cost history for this agent yet'
         : <> · about {b.per_dial.toFixed(2)}¢ a dial → covers about <strong>{b.affordable.toLocaleString('en-IN')}</strong> dials</>}
       {dials > 0 && b.projected !== null && (over

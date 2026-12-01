@@ -488,7 +488,7 @@ def pause_for_balance_low(conn, e: dict, now: datetime, report: dict | None) -> 
     # block every new round (redial.create_round -> budget.allowed_dials) until the wallet is above what it is now
     if get_setting(conn, budget.BALANCE_LOW) is None:
         try:
-            set_setting(conn, budget.BALANCE_LOW, {"at": _iso(now), "wallet": budget.wallet_cents()})
+            budget.note_refusal(conn, budget.wallet_cents(), now)
             conn.commit()
         except Exception as err:
             conn.rollback()
