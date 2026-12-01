@@ -49,6 +49,11 @@ def list_agents() -> list[dict]:
     return _req("GET", "/v2/agent/all")
 
 
+def get_user() -> dict:
+    """GET /user/me: the account, incl. `wallet` (cents, see services/budget.py) and `concurrency`."""
+    return _req("GET", "/user/me")
+
+
 def get_agent(agent_id: str) -> dict:
     return _req("GET", f"/v2/agent/{agent_id}")
 

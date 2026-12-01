@@ -690,6 +690,7 @@ def test_balance_low_pauses_every_live_campaign(conn, bolna_stub):
                      "AND meta->>'reason' = 'bolna_balance_low'")["n"] == 2
     rollup_campaigns(conn, new_report(), NOW + timedelta(hours=2), synced_agents=synced(conn))
     assert dialled(bolna_stub) == []  # nothing redials a paused campaign
+    assert get_setting(conn, "bolnaBalanceLow") == {"at": NOW.isoformat(), "wallet": bolna_stub.wallet}  # blocks new rounds
 
 
 def test_old_balance_low_history_pauses_nothing(conn, bolna_stub):

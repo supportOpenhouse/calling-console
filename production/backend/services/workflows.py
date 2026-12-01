@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 import psycopg2
 from psycopg2.extras import Json, execute_values
 
-from . import whatsapp
+from . import budget, whatsapp
 from .classify import DNC_TAGS, is_terminal_status
 from .datasets import mark_dnc, queued_in, select_leads_for_run, touch_dataset_lead
 from .ist import IST, in_window, next_window_start, parse_hhmm
@@ -121,6 +121,9 @@ def run_workflow(conn, wf: dict, *, requested_start=None, user_id=None, explicit
         picked = [p for p in picked if p["phone"] not in live]
     if not picked:
         return None
+    # The wallet, before anything is created: a refused run (BudgetError, 409, naming the dials that fit) leaves no
+    # campaign holding these leads. create_round checks again when the batches go out.
+    budget.require(conn, wf["agent_id"], len(picked), now)
 
     suffix = now.astimezone(IST).strftime("%d %b %H:%M") if name_suffix is None else name_suffix
     variable_map = wf["variable_map"] or {}

@@ -10,7 +10,7 @@ import copy
 import re
 from datetime import datetime, timedelta, timezone
 
-from . import bolna
+from . import bolna, budget
 from .classify import normalize_phone
 from .datasets import dnc_phones, recently_spoken_phones
 from .errors import ApiError
@@ -322,7 +322,8 @@ def create_round(conn, campaign: dict, leads: list[dict], kind: str, when: datet
       0. Re-read the campaign's status (FOR UPDATE): PAUSED, STOPPED or COMPLETED -> return with skipped.
       1. guard_leads; DNC leads -> DNC, cooled leads -> DONE with their skip_tag (skipped_cooling or
          skipped_in_flight). Commit.
-      2. Nothing dialable -> return with skipped.
+      2. Nothing dialable -> return with skipped. 2b. budget.require: raises BudgetError (409) after a
+         balance-low pause until a top-up, or when the round costs more than the wallet; no lead is claimed.
       3. Group by from-number; round numbers continue from max(batch.round). A missing agent raises here.
       4. Per group: lock the group's phones (PHONE_LOCK); phones newly on the DNC list -> DNC; phones newly
          QUEUED in another campaign -> DONE/skipped_in_flight on a FIRST round, untouched on a REDIAL round;
@@ -371,6 +372,8 @@ def create_round(conn, campaign: dict, leads: list[dict], kind: str, when: datet
     # 2.
     if not dialable:
         return {**result, "skipped": NO_ELIGIBLE}
+    # 2b. The Bolna wallet: refused (BudgetError, nothing claimed) while balance-low or over budget.
+    budget.require(conn, campaign["agent_id"], len(dialable), now)
 
     # 3.
     policy = policy_of(campaign)

@@ -787,3 +787,49 @@ def test_validate_policy_merges_and_bounds():
                 {"retry_outcomes": "NOT_PICKED"}, {"rotate_numbers": [1]}, {"auto_redial": "yes"}, []):
         with pytest.raises(ValueError):
             validate_policy(bad)
+
+
+# ---------------------------------------------------------------- the Bolna wallet (services/budget.py)
+
+def _priced(conn, n_leads, cents_per_dial):
+    """A campaign of `n_leads` PENDING leads whose agent's past dials cost `cents_per_dial` each."""
+    from psycopg2.extras import Json  # noqa: F401
+    agent = make_agent(conn)
+    camp = make_campaign(conn, agent=agent, status="DRAFT")
+    leads = [make_lead(conn, camp, phone=P(100 + i)) for i in range(n_leads)]
+    old = make_campaign(conn, agent=agent, status="COMPLETED")
+    for i in range(4):
+        c = make_call(conn, phone=P(900 + i), started_at=NOW - timedelta(days=2), campaign=old)
+        with conn.cursor() as cur:
+            cur.execute("UPDATE call SET cost = %s WHERE id = %s", (cents_per_dial, c["id"]))
+    make_call(conn, phone=P(990), started_at=NOW - timedelta(days=2), campaign=old, status="balance-low")  # no dial
+    conn.commit()
+    return agent, camp, leads
+
+
+def test_round_over_the_wallet_is_refused_with_the_dials_that_fit(conn, bolna_stub):
+    from ..services.budget import BudgetError
+    agent, camp, leads = _priced(conn, 10, 2.0)
+    bolna_stub.wallet = 11.0  # cents: 5 dials at 2 cents
+    with pytest.raises(BudgetError) as e:
+        create_round(conn, camp, leads, "FIRST", None, now=NOW)
+    assert e.value.status == 409 and "about 5 dials fit" in e.value.message and "$0.20" in e.value.message
+    assert _calls(bolna_stub, "create_batch") == [] and _batches(conn, camp) == []
+    assert {_lead(conn, lead["id"])["status"] for lead in leads} == {"PENDING"}
+    bolna_stub.wallet = 25.0  # 12 dials fit: it goes
+    assert create_round(conn, camp, leads, "FIRST", None, now=NOW)["leads"] == 10
+
+
+def test_balance_low_blocks_rounds_until_a_top_up(conn, bolna_stub):
+    from ..services.budget import BALANCE_LOW, BudgetError
+    from ..services.settings_store import get_setting, set_setting
+    agent, camp, leads = _priced(conn, 2, 1.0)
+    set_setting(conn, BALANCE_LOW, {"at": NOW.isoformat(), "wallet": 3000.0})
+    conn.commit()
+    bolna_stub.wallet = 3000.0  # not topped up (same wallet, though it would cover the round)
+    with pytest.raises(BudgetError, match="Top up Bolna"):
+        create_round(conn, camp, leads, "FIRST", None, now=NOW)
+    assert _calls(bolna_stub, "create_batch") == []
+    bolna_stub.wallet = 60000.0  # topped up: the block clears and the round goes
+    assert create_round(conn, camp, leads, "FIRST", None, now=NOW)["leads"] == 2
+    assert get_setting(conn, BALANCE_LOW) is None

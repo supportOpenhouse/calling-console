@@ -75,7 +75,8 @@ class BolnaStub:
         self.agents: list[dict] = []
         self.fail_on: set[str] = set()
         self.fail_agents: set[str] = set()
-        self.ranges: list[tuple] = []  # (agent_id, since, until) of every list_agent_executions call
+        self.ranges: list[tuple] = []
+        self.wallet: float = 1e9  # cents; tests of the budget lower it  # (agent_id, since, until) of every list_agent_executions call
         self.batches: dict[str, dict] = {}
         self.kbs: dict[str, dict] = {}
         self._n = {"batch": 0, "call": 0}
@@ -117,6 +118,9 @@ class BolnaStub:
         keep = [e for e in pages[page - 1]
                 if (t := _parse_utc(e.get("created_at"))) is None or since <= t <= until]
         return keep, page < len(pages)
+
+    def get_user(self):  # a read: not in `calls`, whose emptiness the tests use to mean "nothing was sent to Bolna"
+        return {"wallet": self.wallet, "concurrency": {"max": 10, "current": 0}}
 
     def get_batch(self, batch_id):
         self._rec("get_batch", batch_id)
@@ -213,7 +217,7 @@ class BolnaStub:
 def bolna_stub(monkeypatch):
     from backend.services import bolna
     stub = BolnaStub()
-    for name in ("list_agents", "get_agent", "update_agent", "list_agent_executions", "get_batch",
+    for name in ("list_agents", "get_agent", "update_agent", "list_agent_executions", "get_batch", "get_user",
                  "create_batch", "schedule_batch", "stop_batch", "place_call", "list_phone_numbers",
                  "list_knowledgebases", "get_knowledgebase", "create_knowledgebase", "delete_knowledgebase",
                  "create_agent", "put_agent", "patch_agent", "stop_agent_calls", "pronunciation_status",
@@ -226,3 +230,11 @@ def bolna_stub(monkeypatch):
 def auth_headers(user) -> dict:
     from backend.api.auth import issue_jwt
     return {"Authorization": f"Bearer {issue_jwt(user)}"}
+
+
+@pytest.fixture(autouse=True)
+def _no_real_wallet_read(monkeypatch):
+    """Every dial path reads the Bolna wallet (services/budget.py): never from the real API in tests. A test with
+    `bolna_stub` gets the stub's `wallet` instead (it patches get_user again)."""
+    from backend.services import bolna
+    monkeypatch.setattr(bolna, "get_user", lambda: {"wallet": 1e9, "concurrency": {"max": 10, "current": 0}})

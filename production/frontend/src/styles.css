@@ -700,3 +700,7 @@ a.bar-row:hover { opacity: .8; }
 .count-pill-active { border-color: var(--brand); background: var(--brand-softer); box-shadow: 0 0 0 3px var(--brand-ring); }
 .count-pill .num { font-family: 'Fraunces', serif; font-size: 24px; font-weight: 700; line-height: 1; }
 .count-pill .lbl { font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--text-muted); }
+
+/* Bolna wallet vs a run (components/BudgetLine.jsx) */
+.budget-line { font-size: 12.5px; color: var(--text-2); line-height: 1.5; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--border); }
+.budget-bad { background: var(--red-bg); color: var(--red-fg); border-color: var(--red); }

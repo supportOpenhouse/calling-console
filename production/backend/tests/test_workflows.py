@@ -218,13 +218,14 @@ def test_calendar_failure_leaves_no_draft_campaign(conn, monkeypatch):
     def calendar_down(*a, **k):
         raise RuntimeError("calendar down")
 
+    real = workflows.plan_run
     monkeypatch.setattr(workflows, "plan_run", calendar_down)
     r = fire_triggers(conn, now=NOW)
 
     assert r == {"fired": [], "errors": [f"{wf['name']}: calendar down"]}
     assert _campaigns_of(conn, wf) == [] and _one(conn, "select count(*) as n from lead")["n"] == 0
     # nothing holds the phone, so the next tick takes it
-    monkeypatch.undo()
+    monkeypatch.setattr(workflows, "plan_run", real)  # not undo(): that drops the conftest wallet stub too
     assert fire_triggers(conn, now=NOW + timedelta(minutes=5))["fired"][0]["leads"] == 1
 
 
@@ -714,3 +715,16 @@ def test_send_template_errors(monkeypatch):
     with pytest.raises(RuntimeError, match="Interakt 400: template not approved"):
         whatsapp.send_template("+919810043058", "t", [])
     assert posts[0]["json"]["from"] == "+918000000009"
+
+
+def test_run_over_the_wallet_creates_nothing(conn, bolna_stub):
+    from ..services.budget import BudgetError
+    agent, uc, ds, wf = _run_setup(conn)  # 3 phones
+    c = make_call(conn, phone="+919999999999", started_at=NOW - timedelta(days=1), agent=agent)
+    _set(conn, "call", c["id"], cost=4.0)  # 4 cents a dial
+    conn.commit()
+    bolna_stub.wallet = 9.0  # 2 dials fit
+    with pytest.raises(BudgetError, match="about 2 dials fit"):
+        run_workflow(conn, wf, immediate=True, now=NOW)
+    conn.rollback()
+    assert _campaigns_of(conn, wf) == []  # nothing holds the phones: a smaller run can take them

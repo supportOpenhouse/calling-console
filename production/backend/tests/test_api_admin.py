@@ -224,3 +224,17 @@ def test_a_tag_can_sit_in_one_bucket_only(client, conn):
     tx = {"good": ["want_to_sell"], "soft": [], "terminal": [], "dnc": ["Want_To_Sell"], "retry": []}
     r = client.post("/api/departments/supply/use-cases", headers=h, json={"key": "x", "name": "X", "tag_taxonomy": tx})
     assert r.status_code == 400 and "in both good and dnc" in r.json["error"]
+
+
+def test_agent_budget(client, conn, bolna_stub):
+    from datetime import datetime, timedelta, timezone
+    from .factories import make_agent, make_call
+    agent = make_agent(conn)
+    c = make_call(conn, phone="+919999999999", started_at=datetime.now(timezone.utc) - timedelta(days=1), agent=agent)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE call SET cost = 2 WHERE id = %s", (c["id"],))
+    u, h = _hdr(conn, role="MANAGER", vertical="SUPPLY")
+    bolna_stub.wallet = 4837.0  # cents
+    j = client.get(f"/api/agents/{agent['id']}/budget?dials=3000", headers=h).get_json()
+    assert (j["wallet"], j["per_dial"], j["projected"], j["affordable"], j["blocked_since"]) == (4837.0, 2.0, 6000.0, 2418, None)
+    assert client.get(f"/api/agents/{agent['id']}/budget?dials=x", headers=h).status_code == 400

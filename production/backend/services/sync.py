@@ -31,7 +31,7 @@ from psycopg2.extras import Json
 
 from .. import config
 from ..db import get_conn
-from . import bolna, cp_enrich, di_push, kb_societies, redial, scheduler, storage, workflows
+from . import bolna, budget, cp_enrich, di_push, kb_societies, redial, scheduler, storage, workflows
 from .audit import audit
 from .classify import (
     DNC_TAGS, TERMINAL_STATUSES, _parse_utc, classify_execution, is_terminal_status, lead_status_for, normalize_phone,
@@ -482,8 +482,18 @@ def halt_campaign(conn, camp: dict, now: datetime, user_id: str | None, meta: di
 
 def pause_for_balance_low(conn, e: dict, now: datetime, report: dict | None) -> list[str]:
     """Bolna refused execution `e` for low balance. The balance is the whole account's, so every RUNNING or SCHEDULED
-    campaign would only burn its leads on more refusals: pause them all, as the Pause button does (halt_campaign).
+    campaign would only burn its leads on more refusals: pause them all, as the Pause button does (halt_campaign),
+    and store budget.BALANCE_LOW so no new round starts before a top-up.
     Commits per campaign. Returns the names paused; each is recorded in `report` (the sync's errors, so it shows)."""
+    # block every new round (redial.create_round -> budget.require) until the wallet is above what it is now
+    if get_setting(conn, budget.BALANCE_LOW) is None:
+        try:
+            set_setting(conn, budget.BALANCE_LOW, {"at": _iso(now), "wallet": budget.wallet_cents()})
+            conn.commit()
+        except Exception as err:
+            conn.rollback()
+            if report is not None:
+                _record(report, f"balance-low block not stored (Bolna wallet unreadable): {_msg(err)}")
     with conn.cursor() as cur:
         cur.execute("SELECT * FROM campaign WHERE status IN ('RUNNING', 'SCHEDULED') ORDER BY created_at, id")
         camps = cur.fetchall()

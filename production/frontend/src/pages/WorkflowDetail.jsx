@@ -9,6 +9,7 @@ import { PageHead, PageState, Card, Stat, Empty, Why } from '../components/ui.js
 import WorkflowBuilder from '../components/WorkflowBuilder.jsx';
 import WorkflowGraph from '../components/WorkflowGraph.jsx';
 import { IconEdit, IconPlus } from '../components/icons.jsx';
+import BudgetLine from '../components/BudgetLine.jsx';
 
 export default function WorkflowDetail() {
   const { dept, id } = useParams();
@@ -118,6 +119,7 @@ function WorkflowDetailFor({ dept, id, manage, admin }) {
               {isStep
                 ? <div className="muted">Follow-up steps run by themselves when the parent's calls match the trigger.</div>
                 : <>
+                  <BudgetLine agentId={wf.agent_id} dials={wf.segment?.limit ?? 0} />
                   <button type="button" className="btn-primary" disabled={busy} onClick={() => run()}>Run now (next free slot)</button>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Plan for (your local time)" />

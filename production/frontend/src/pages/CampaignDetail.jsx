@@ -6,6 +6,7 @@ import { canAdminDept, canManageDept, fmtIST, pct, userDepts } from '../utils/fo
 import { PageHead, PageState, Card, Stat, Empty, OutcomeBadge, TagBadge } from '../components/ui.jsx';
 import CampaignControls from '../components/CampaignControls.jsx';
 import { STATUS_TONE } from './Campaigns.jsx';
+import BudgetLine from '../components/BudgetLine.jsx';
 
 const PER = 50;
 const LEAD_TABS = [['', 'All'], ['PENDING', 'Pending'], ['QUEUED', 'Queued'], ['CONNECTED', 'Connected'], ['NOT_CONNECTED', 'Not connected'], ['VOICEMAIL', 'Voicemail'], ['BLOCKED', 'Blocked'], ['FAILED', 'Failed'], ['DONE', 'Done'], ['DNC', 'DNC']];
@@ -52,6 +53,9 @@ function CampaignDetailFor({ id }) {
       </div>
       <div className="mt grid-2">
         <Card title="Controls">
+          {manage && ['DRAFT', 'PAUSED'].includes(c.status) && (
+            <div style={{ marginBottom: 10 }}><BudgetLine agentId={c.agent_id} dials={by.PENDING ?? 0} /></div>
+          )}
           {manage
             ? <CampaignControls campaign={c} head={canAdminDept(user, dept)} owner={user.role === 'ADMIN'}
               onChanged={reloadAll} onDeleted={() => nav(`/d/${dept}/campaigns`)} />

@@ -6,6 +6,7 @@ from psycopg2.extras import Json
 
 from ..db import get_conn
 from ..services import bolna, rbac
+from ..services import budget as budget_svc
 from ..services import sync as sync_svc
 from ..services.audit import audit
 from ..services.classify import normalize_phone
@@ -55,6 +56,23 @@ def get_agent(agent_id):
         if not _visible(g.user, row):
             raise forbidden("forbidden")
         return jsonify(row)
+    finally:
+        conn.close()
+
+
+@bp.get("/agents/<agent_id>/budget")
+@require_auth()
+def agent_budget(agent_id):
+    """The Bolna wallet against this agent's cost per dial (services/budget.py; cents): how many dials it covers, and
+    the projected cost of `?dials=N` when given."""
+    raw = request.args.get("dials", "0")
+    if not raw.isdigit():
+        raise bad_request("dials must be a whole number")
+    conn = get_conn()
+    try:
+        if not _visible(g.user, _load(conn, agent_id)):
+            raise forbidden("forbidden")
+        return jsonify(budget_svc.budget(conn, agent_id, int(raw)))
     finally:
         conn.close()
 
