@@ -22,7 +22,6 @@ export default function BudgetLine({ agentId, dials }) {
   return (
     <div className={`budget-line ${over ? 'budget-warn' : ''}`}>
       Bolna balance <strong>{usd(b.wallet)}</strong>
-      {b.floor > 0 && <> ({usd(b.usable)} usable · Bolna refuses calls below {usd(b.floor)})</>}
       {b.per_dial === null ? ' · no cost history for this agent yet'
         : <> · about {b.per_dial.toFixed(2)}¢ a dial → covers about <strong>{b.affordable.toLocaleString('en-IN')}</strong> dials</>}
       {dials > 0 && b.projected !== null && (over

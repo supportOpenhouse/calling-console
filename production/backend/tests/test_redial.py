@@ -844,9 +844,3 @@ def test_balance_low_blocks_rounds_until_a_top_up(conn, bolna_stub):
     bolna_stub.wallet = 60000.0  # topped up: the block clears and the round goes
     assert create_round(conn, camp, leads, "FIRST", None, now=NOW)["leads"] == 2
     assert get_setting(conn, BALANCE_LOW) is None
-    # Bolna refused at 3000: only what is above it pays for dials (1 cent each here)
-    from ..services.budget import WALLET_FLOOR, budget
-    assert get_setting(conn, WALLET_FLOOR) == 3000.0
-    bolna_stub.wallet = 3010.0
-    b = budget(conn, agent["id"], 50)
-    assert (b["usable"], b["affordable"]) == (10.0, 10)

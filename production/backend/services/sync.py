@@ -34,7 +34,8 @@ from ..db import get_conn
 from . import bolna, budget, cp_enrich, di_push, kb_societies, redial, scheduler, storage, workflows
 from .audit import audit
 from .classify import (
-    DNC_TAGS, TERMINAL_STATUSES, _parse_utc, classify_execution, is_terminal_status, lead_status_for, normalize_phone,
+    DNC_TAGS, NOT_DIALED_STATUSES, TERMINAL_STATUSES, _parse_utc, classify_execution, is_terminal_status,
+    lead_status_for, normalize_phone,
 )
 from .datasets import mark_dnc
 from .ist import IST, in_window, next_window_start
@@ -122,8 +123,8 @@ STUCK_CALL_AFTER = timedelta(hours=24)
 # Campaigns whose agents are synced, and whose leads a call without a known batch may be linked to.
 LIVE_CAMPAIGN_STATUSES = ["RUNNING", "SCHEDULED", "PAUSED"]
 ROLLUP_CAMPAIGN_STATUSES = ["RUNNING", "SCHEDULED"]
-# A balance-low execution this recent pauses every live campaign (pause_for_balance_low); older ones are history
-# (backfill, a late full sync), unless their own campaign is still running.
+# A balance-low refusal (Bolna's updated_at) this recent, seen for the first time, pauses every live campaign
+# (pause_for_balance_low); older or already-seen ones are history (backfill, every sync's re-read).
 BALANCE_LOW_FRESH = timedelta(minutes=15)
 # Halted campaigns whose QUEUED leads (of a batch stopped on pause/stop) close_stale_queued still closes.
 HALTED_CAMPAIGN_STATUSES = ["PAUSED", "STOPPED"]
@@ -296,18 +297,19 @@ def _is_paused(stats: dict) -> bool:
 
 # ---------------------------------------------------------------- 3. executions
 
-def lead_update_from_call(lead: dict, c: dict, *, first_link: bool, rules_applied: bool,
+def lead_update_from_call(lead: dict, c: dict, *, count_attempt: bool, rules_applied: bool,
                           terminal: bool) -> dict | None:
     """The lead columns to write for call `c` (a classify_execution result), or None to leave the lead alone.
 
     Executions arrive in any order and are seen again on later syncs, so an older call never overwrites a newer
-    one; it only counts its attempt the first time it is linked. The call the lead already shows rewrites it only
+    one; it counts its attempt once, when `count_attempt` (upsert_execution: the call has just gone out for this lead
+    -- not while Bolna lists it queued, nor when it ends stopped or balance-low without dialling). The call the lead already shows rewrites it only
     until its rules have run (they may have changed the lead), and never takes a QUEUED lead out of the batch it
     was queued into after that call (create_round stamped next_dial_at; a lead QUEUED by this same call while it
     was in progress has next_dial_at cleared, and does move on once the call finishes). BALANCE_LOW never counts
     as an attempt and leaves the lead PENDING; DONE and DNC stay.
     """
-    inc = 1 if first_link and c["outcome"] != "BALANCE_LOW" else 0
+    inc = 1 if count_attempt and c["outcome"] != "BALANCE_LOW" else 0
     attempts = lead["attempts"] + inc
     started, last = c["started_at"], lead["last_call_at"]
     newer = last is None or started is None or started > last
@@ -379,7 +381,7 @@ def upsert_execution(conn, e: dict, agent: dict | None = None, now=None, *, repo
         if agent is None and e.get("agent_id"):
             cur.execute("SELECT * FROM agent WHERE bolna_agent_id = %s", (e["agent_id"],))
             agent = cur.fetchone()
-        cur.execute("SELECT id, campaign_id, lead_id, batch_id, rules_applied_at FROM call "
+        cur.execute("SELECT id, campaign_id, lead_id, batch_id, rules_applied_at, status FROM call "
                     "WHERE bolna_execution_id = %s FOR UPDATE", (e["id"],))
         existing = cur.fetchone()
         batch_id, campaign_id, lead_id = _link(cur, e, phone, agent, c["started_at"], existing)
@@ -406,7 +408,12 @@ def upsert_execution(conn, e: dict, agent: dict | None = None, now=None, *, repo
         if lead_id:
             cur.execute("SELECT * FROM lead WHERE id = %s FOR UPDATE", (lead_id,))
             lead = cur.fetchone()
-            upd = lead_update_from_call(lead, c, first_link=not (existing and existing["lead_id"]),
+            # an attempt = the first time this lead's call is seen dialled (Bolna lists a whole batch as queued
+            # executions up front: counting at first link made 3,672 balance-low leads "dialled", 1 Dec 2026)
+            went_out = (e.get("status") or "").lower() not in NOT_DIALED_STATUSES
+            was_out = bool(existing and existing["lead_id"]
+                           and (existing["status"] or "").lower() not in NOT_DIALED_STATUSES)
+            upd = lead_update_from_call(lead, c, count_attempt=went_out and not was_out,
                                         rules_applied=bool(existing and existing["rules_applied_at"]),
                                         terminal=is_terminal_status(e.get("status")))
             if upd:
@@ -427,10 +434,12 @@ def upsert_execution(conn, e: dict, agent: dict | None = None, now=None, *, repo
             cur.execute("SELECT * FROM campaign WHERE id = %s", (campaign_id,))
             campaign = cur.fetchone()
         _apply_rules(conn, call, campaign, lead, now, report, attempted)
-    if c["outcome"] == "BALANCE_LOW":
-        created = _parse_utc(e.get("created_at"))
-        if (created is not None and now - created <= BALANCE_LOW_FRESH) or (
-                campaign and campaign["status"] in ("RUNNING", "SCHEDULED")):
+    # A NEW refusal only: the status just turned balance-low (not one seen before, re-read by every sync) and Bolna
+    # marked it recently (its updated_at; created_at is when the batch was uploaded). 1 Dec 2026 a re-read of 08:33
+    # refusals paused a campaign that had been dialling fine since 09:20.
+    if c["outcome"] == "BALANCE_LOW" and (existing is None or (existing["status"] or "").lower() != "balance-low"):
+        refused = _parse_utc(e.get("updated_at")) or _parse_utc(e.get("created_at"))
+        if refused is not None and now - refused <= BALANCE_LOW_FRESH:
             pause_for_balance_low(conn, e, now, report)
     return result
 

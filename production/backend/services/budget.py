@@ -23,9 +23,6 @@ from .ist import fmt_ist
 from .settings_store import get_setting, set_setting
 
 BALANCE_LOW = "bolnaBalanceLow"  # {at: ISO UTC, wallet: cents} while dialling is blocked after a balance-low pause
-# The highest wallet (cents) at which Bolna has refused a call for low balance: Bolna keeps a reserve (1 Dec 2026 it
-# refused at $48.37), so only the money above it pays for dials. Kept after a top-up (not cleared with BALANCE_LOW).
-WALLET_FLOOR = "bolnaWalletFloor"
 COST_LOOKBACK = timedelta(days=30)
 
 
@@ -61,26 +58,21 @@ def budget(conn, agent_id: str, dials: int, now: datetime | None = None) -> dict
     wallet = wallet_cents()
     per = cost_per_dial(conn, agent_id, now)
     low = get_setting(conn, BALANCE_LOW)
-    floor = get_setting(conn, WALLET_FLOOR) or 0.0
-    if low is not None and wallet > low["wallet"]:  # topped up: unblock, keeping the refusal level as the floor
-        floor = max(floor, low["wallet"])
-        set_setting(conn, WALLET_FLOOR, floor)
+    if low is not None and wallet > low["wallet"]:  # topped up: unblock
         set_setting(conn, BALANCE_LOW, None)
         conn.commit()
         low = None
-    usable = max(0.0, wallet - floor)  # what dials can spend before Bolna refuses
-    return {"wallet": wallet, "floor": floor, "usable": usable, "per_dial": per, "dials": dials,
+    return {"wallet": wallet, "per_dial": per, "dials": dials,
             "projected": per * dials if per is not None else None,
-            "affordable": math.floor(usable / per) if per else None,
+            "affordable": math.floor(wallet / per) if per else None,
             "blocked_since": fmt_ist(datetime.fromisoformat(low["at"])) + " IST" if low else None}
 
 
 def note_refusal(conn, wallet: float, now: datetime) -> None:
-    """Bolna refused a call for low balance at `wallet` (cents): block dialling until a top-up (BALANCE_LOW) and raise
-    the learned floor (WALLET_FLOOR) to it. Does not commit."""
+    """Bolna refused a call for low balance with `wallet` (cents) now: block dialling until a top-up (BALANCE_LOW).
+    Does not commit."""
     if get_setting(conn, BALANCE_LOW) is None:
         set_setting(conn, BALANCE_LOW, {"at": now.isoformat(), "wallet": wallet})
-    set_setting(conn, WALLET_FLOOR, max(wallet, get_setting(conn, WALLET_FLOOR) or 0.0))
 
 
 def usd(cents: float) -> str:
@@ -95,11 +87,10 @@ def allowed_dials(conn, agent_id: str, dials: int, now: datetime | None = None) 
     if b["blocked_since"]:
         raise BudgetError(f"Bolna refused calls for low balance at {b['blocked_since']} with {usd(b['wallet'])} in the "
                           f"wallet, and it has not been topped up since. Top up Bolna, then try again.", b)
-    if b["projected"] is None or b["projected"] <= b["usable"]:
+    if b["projected"] is None or b["projected"] <= b["wallet"]:
         return dials
     if b["affordable"] < 1:
-        raise BudgetError(f"The Bolna balance ({usd(b['wallet'])}, of which {usd(b['usable'])} above the "
-                          f"{usd(b['floor'])} Bolna keeps back) does not cover one dial ({b['per_dial']:.2f}¢ a dial "
+        raise BudgetError(f"The Bolna balance ({usd(b['wallet'])}) does not cover one dial ({b['per_dial']:.2f}¢ a dial "
                           f"with this agent). Top up Bolna, then try again.", b, "too_low")
     return b["affordable"]
 
@@ -112,7 +103,6 @@ def confirm_chunks(conn, agent_id: str, dials: int, chunked: bool, now: datetime
     if allowed < dials and not chunked:
         b = budget(conn, agent_id, dials, now)
         chunks = math.ceil(dials / allowed)
-        raise BudgetError(f"{dials:,} dials selected but the Bolna balance ({usd(b['usable'])} usable of "
-                          f"{usd(b['wallet'])}) covers about "
+        raise BudgetError(f"{dials:,} dials selected but the Bolna balance ({usd(b['wallet'])}) covers about "
                           f"{allowed:,}. Start in {chunks} chunks of up to {allowed:,} (the next goes out when there is "
                           f"budget again), or top up Bolna first.", {**b, "chunks": chunks}, "over_budget")

@@ -116,51 +116,51 @@ def freeze(monkeypatch, at=NOW):
 
 def test_older_call_does_not_overwrite_newer():
     assert lead_update_from_call(LEAD(), call(started_at=T(9), outcome="NOT_PICKED"),
-                                 first_link=False, rules_applied=False, terminal=True) is None
+                                 count_attempt=False, rules_applied=False, terminal=True) is None
 
 
-def test_first_link_counts_attempt_even_if_older():
+def test_counted_attempt_even_if_older():
     assert lead_update_from_call(LEAD(), call(started_at=T(9), outcome="NOT_PICKED"),
-                                 first_link=True, rules_applied=False, terminal=True) == {"attempts": 3}
+                                 count_attempt=True, rules_applied=False, terminal=True) == {"attempts": 3}
 
 
 def test_newer_call_overwrites_and_resets_next_dial():
     assert lead_update_from_call(LEAD(), call(started_at=T(13), outcome="NOT_PICKED"),
-                                 first_link=True, rules_applied=True, terminal=True) == {
+                                 count_attempt=True, rules_applied=True, terminal=True) == {
         "attempts": 3, "last_call_at": T(13), "last_outcome": "NOT_PICKED", "status": "NOT_CONNECTED",
         "final_tag": "callback_requested", "next_dial_at": None}
     # a lead never called before, and a call without a start time, count as newer
     fresh = LEAD(status="QUEUED", attempts=0, last_call_at=None, final_tag=None)
-    assert lead_update_from_call(fresh, call(started_at=T(9), tag="qualified"), first_link=True,
+    assert lead_update_from_call(fresh, call(started_at=T(9), tag="qualified"), count_attempt=True,
                                  rules_applied=False, terminal=True)["status"] == "DONE"
-    assert lead_update_from_call(LEAD(), call(started_at=None, outcome="VOICEMAIL"), first_link=False,
+    assert lead_update_from_call(LEAD(), call(started_at=None, outcome="VOICEMAIL"), count_attempt=False,
                                  rules_applied=True, terminal=True)["status"] == "VOICEMAIL"
 
 
 def test_same_call_after_rules_leaves_lead_alone():
     same = call(started_at=T(12), tag="qualified")
-    assert lead_update_from_call(LEAD(), same, first_link=False, rules_applied=True, terminal=True) is None
+    assert lead_update_from_call(LEAD(), same, count_attempt=False, rules_applied=True, terminal=True) is None
     # before its rules ran (the extraction wait) the same call still updates the lead, keeping next_dial_at
-    assert lead_update_from_call(LEAD(), same, first_link=False, rules_applied=False, terminal=True) == {
+    assert lead_update_from_call(LEAD(), same, count_attempt=False, rules_applied=False, terminal=True) == {
         "attempts": 2, "last_call_at": T(12), "last_outcome": "CONNECTED", "status": "DONE",
         "final_tag": "qualified", "next_dial_at": T(15)}
 
 
 def test_same_call_never_takes_a_lead_out_of_its_next_batch():
     requeued = LEAD(status="QUEUED", next_dial_at=T(15))  # put into the next round after that call
-    out = lead_update_from_call(requeued, call(started_at=T(12), outcome="NOT_PICKED"), first_link=False,
+    out = lead_update_from_call(requeued, call(started_at=T(12), outcome="NOT_PICKED"), count_attempt=False,
                                 rules_applied=False, terminal=True)
     assert (out["status"], out["next_dial_at"]) == ("QUEUED", T(15))
     # QUEUED by this very call while it was in progress (next_dial_at cleared): it moves on once the call ends
     flying = LEAD(status="QUEUED", next_dial_at=None)
-    assert lead_update_from_call(flying, call(started_at=T(12), outcome="NOT_PICKED"), first_link=False,
+    assert lead_update_from_call(flying, call(started_at=T(12), outcome="NOT_PICKED"), count_attempt=False,
                                  rules_applied=False, terminal=True)["status"] == "NOT_CONNECTED"
 
 
 def test_balance_low_not_counted_and_pending():
     lead = LEAD(status="QUEUED", attempts=0, last_call_at=None, last_outcome=None, final_tag=None,
                 next_dial_at=T(12))
-    assert lead_update_from_call(lead, call(outcome="BALANCE_LOW"), first_link=True, rules_applied=False,
+    assert lead_update_from_call(lead, call(outcome="BALANCE_LOW"), count_attempt=True, rules_applied=False,
                                  terminal=True) == {
         "attempts": 0, "last_call_at": T(13), "last_outcome": "BALANCE_LOW", "status": "PENDING",
         "final_tag": None, "next_dial_at": None}
@@ -168,16 +168,16 @@ def test_balance_low_not_counted_and_pending():
 
 def test_done_and_dnc_are_sticky():
     for status in ("DONE", "DNC"):
-        out = lead_update_from_call(LEAD(status=status), call(outcome="NOT_PICKED"), first_link=True,
+        out = lead_update_from_call(LEAD(status=status), call(outcome="NOT_PICKED"), count_attempt=True,
                                     rules_applied=False, terminal=True)
         assert (out["status"], out["last_outcome"], out["attempts"]) == (status, "NOT_PICKED", 3)
-        out = lead_update_from_call(LEAD(status=status), call(outcome="UNKNOWN"), first_link=False,
+        out = lead_update_from_call(LEAD(status=status), call(outcome="UNKNOWN"), count_attempt=False,
                                     rules_applied=False, terminal=False)
         assert out["status"] == status
 
 
 def test_non_terminal_call_sets_queued():
-    out = lead_update_from_call(LEAD(status="PENDING"), call(outcome="UNKNOWN"), first_link=True,
+    out = lead_update_from_call(LEAD(status="PENDING"), call(outcome="UNKNOWN"), count_attempt=True,
                                 rules_applied=False, terminal=False)
     assert (out["status"], out["attempts"], out["next_dial_at"]) == ("QUEUED", 3, None)
 
@@ -678,8 +678,9 @@ def test_balance_low_pauses_every_live_campaign(conn, bolna_stub):
     done = make_campaign(conn, agent=agent, status="COMPLETED")
     lead = make_lead(conn, camp, phone=P(1), status="QUEUED")
     report = new_report()
-    upsert_execution(conn, ex(agent["bolna_agent_id"], P(1), batch_id="bb-1", status="balance-low"), now=NOW,
-                     report=report)
+    refusal = ex(agent["bolna_agent_id"], P(1), batch_id="bb-1", status="balance-low",
+                 updated_at=(NOW - timedelta(minutes=1)).isoformat())  # uploaded 30 min ago, refused just now
+    upsert_execution(conn, refusal, now=NOW, report=report)
     row = lead_row(conn, lead)
     assert (row["status"], row["attempts"], row["last_outcome"]) == ("PENDING", 0, "BALANCE_LOW")
     # the balance is the account's: every running / scheduled campaign is paused, its Bolna batches stopped
@@ -700,6 +701,44 @@ def test_old_balance_low_history_pauses_nothing(conn, bolna_stub):
     upsert_execution(conn, ex(agent["bolna_agent_id"], P(1), status="balance-low", at=NOW - timedelta(days=7)), now=NOW)
     assert status_of(conn, "campaign", camp) == "RUNNING"
     assert [a for n, a in bolna_stub.calls if n == "stop_batch"] == []
+
+
+def test_attempt_counts_only_once_a_call_goes_out(conn, bolna_stub):
+    """Bolna lists a whole batch as queued executions at once; 1 Dec 2026 counting at first link made 3,672
+    balance-low leads look dialled. An attempt is counted when the call first leaves queued, once."""
+    agent = make_agent(conn)
+    camp = make_campaign(conn, agent=agent)
+    make_batch(conn, camp, status="running", bolna_batch_id="bb-1", scheduled_at=NOW - timedelta(hours=1))
+    refused, talked = make_lead(conn, camp, phone=P(1), status="QUEUED"), make_lead(conn, camp, phone=P(2), status="QUEUED")
+    old = (NOW - timedelta(hours=1)).isoformat()  # refused long ago: no pause in this test
+    e1 = ex(agent["bolna_agent_id"], P(1), batch_id="bb-1", status="queued")
+    e2 = ex(agent["bolna_agent_id"], P(2), batch_id="bb-1", status="queued")
+    for e in (e1, e2):
+        upsert_execution(conn, e, now=NOW)
+    assert [lead_row(conn, l)["attempts"] for l in (refused, talked)] == [0, 0]  # queued is not a dial
+    upsert_execution(conn, {**e1, "status": "balance-low", "updated_at": old}, now=NOW)
+    upsert_execution(conn, {**e2, "status": "completed"}, now=NOW)
+    upsert_execution(conn, {**e2, "status": "completed"}, now=NOW)  # seen again: still one attempt
+    assert [lead_row(conn, l)["attempts"] for l in (refused, talked)] == [0, 1]
+    assert lead_row(conn, refused)["status"] == "PENDING"
+
+
+def test_rereading_an_old_refusal_does_not_pause_a_running_campaign(conn, bolna_stub):
+    """1 Dec 2026: refusals Bolna marked at 08:33 were re-read by the sync at 09:33 while the campaign (resumed, and
+    dialling fine since 09:20) was running, and paused it. Only a new, recent refusal pauses."""
+    agent = make_agent(conn)
+    camp = make_campaign(conn, agent=agent)
+    make_batch(conn, camp, status="running", bolna_batch_id="bb-1", scheduled_at=NOW - timedelta(hours=2))
+    make_lead(conn, camp, phone=P(1), status="QUEUED")
+    old = ex(agent["bolna_agent_id"], P(1), batch_id="bb-1", status="balance-low", at=NOW - timedelta(hours=2),
+             updated_at=(NOW - timedelta(hours=1)).isoformat())
+    upsert_execution(conn, old, now=NOW)  # first seen now, but refused an hour ago
+    assert status_of(conn, "campaign", camp) == "RUNNING"
+    fresh = {**old, "updated_at": (NOW - timedelta(minutes=2)).isoformat()}
+    upsert_execution(conn, fresh, now=NOW)  # already balance-low in our row: a re-read, not a new refusal
+    assert status_of(conn, "campaign", camp) == "RUNNING"
+    assert [a for n, a in bolna_stub.calls if n == "stop_batch"] == [] and get_setting(conn, "bolnaBalanceLow") is None
+
 
 
 def test_rollup_counts_batch_calls_and_completes_finished_batches(conn, bolna_stub):
