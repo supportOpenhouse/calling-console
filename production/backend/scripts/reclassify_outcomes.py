@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 
+from psycopg2.extras import execute_values
+
 from ..db import get_conn
 from ..services.classify import classify_execution
 
@@ -38,9 +40,10 @@ def main(argv: list[str] | None = None) -> int:
                      if (new := classify_execution(r["raw"])["outcome"]) != r["outcome"]]
             changes.update((old, new) for _, old, new in moved)
             if apply and moved:
-                with conn.cursor() as cur:
-                    cur.executemany("UPDATE call SET outcome = %s, updated_at = now() WHERE id = %s",
-                                    [(new, cid) for cid, _, new in moved])
+                with conn.cursor() as cur:  # one statement per page (row-by-row took ~10 min for 3,600 on Neon)
+                    execute_values(cur, "UPDATE call SET outcome = v.outcome::outcome, updated_at = now() "
+                                        "FROM (VALUES %s) AS v(id, outcome) WHERE call.id = v.id",
+                                   [(cid, new) for cid, _, new in moved], page_size=PAGE)
                 conn.commit()
             else:
                 conn.rollback()

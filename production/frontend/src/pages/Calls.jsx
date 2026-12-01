@@ -80,7 +80,7 @@ function CallsFor({ dept }) {
             {OUTCOMES.map((o) => <option key={o} value={o}>{OUTCOME_LABEL[o]} ({(outcomeCounts[o] ?? 0).toLocaleString('en-IN')})</option>)}
           </select>
         )}>
-        <div className="stage-counts">
+        <div className="stage-counts tag-counts">
           <div className="stage-pills">
             <button type="button" className={picked.length ? 'count-pill' : 'count-pill count-pill-active'} onClick={() => uf.onApply({ ...uf.values, tag: '' })}>
               <div className="num">{tagCounts.reduce((a, t) => a + t.n, 0).toLocaleString('en-IN')}</div><div className="lbl">ALL TAGGED</div>
@@ -89,7 +89,7 @@ function CallsFor({ dept }) {
               <button key={tag} type="button" className={picked.includes(tag) ? 'count-pill count-pill-active' : 'count-pill'}
                 aria-pressed={picked.includes(tag)} onClick={() => toggleTag(tag)}>
                 <div className="num" style={{ color: tagColor(tag) }}>{n.toLocaleString('en-IN')}</div>
-                <div className="lbl">{tag.replace(/_/g, ' ').toUpperCase()}</div>
+                <div className="lbl" title={tag.replace(/_/g, ' ').toUpperCase()}>{tag.replace(/_/g, ' ').toUpperCase()}</div>
               </button>
             ))}
           </div>

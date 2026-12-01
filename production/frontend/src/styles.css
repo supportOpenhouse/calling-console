@@ -706,3 +706,10 @@ a.bar-row:hover { opacity: .8; }
 .budget-bad { background: var(--red-bg); color: var(--red-fg); border-color: var(--red); }
 .budget-warn { background: var(--amber-bg); color: var(--amber-fg); border-color: var(--amber); }
 .toolbar.strip .strip-select { width: auto; flex: 0 0 auto; height: 34px; border-radius: var(--r-pill); padding: 0 32px 0 14px; }
+
+/* Calls' tag cards: DI's Rejected-page reason boxes (.reason-counts) -- one line, every box the same share of the
+   width, a long label cut with "…" (full text on hover). Numbers keep the tag-family colours (DI's are all red). */
+.tag-counts .stage-pills { flex-wrap: nowrap; }
+.tag-counts .count-pill { flex: 1 1 0; min-width: 0; padding: 8px 10px; }
+.tag-counts .count-pill .num { font-size: 17px; }
+.tag-counts .count-pill .lbl { font-size: 9.5px; width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
