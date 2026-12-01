@@ -182,9 +182,7 @@ def test_call_dnc_names_the_live_batch_still_holding_the_phone(client, conn):
     assert r.get_json() == {"queued_in": [{"campaign_id": sc["id"], "campaign_name": sc["name"], "scheduled_at": None}]}
 
 
-def test_pulse_newest_call_of_the_department_and_stale_pull(client, conn, monkeypatch):
-    from .. import config
-    from ..services.settings_store import set_setting
+def test_pulse_newest_call_of_the_department(client, conn):
     sa, sc, da, dc = _setup(conn)
     _, h = _hdr(conn)  # Supply manager
     r = client.get("/api/sync/pulse?dept=supply", headers=h)
@@ -197,8 +195,4 @@ def test_pulse_newest_call_of_the_department_and_stale_pull(client, conn, monkey
     latest = _one(conn, "SELECT extract(epoch FROM created_at)::float AS t FROM call WHERE id = %s", c["id"])["t"]
     assert client.get("/api/sync/pulse?dept=supply", headers=h).json["latest"] == latest
     assert client.get("/api/sync/pulse?dept=demand", headers=h).status_code == 403
-    monkeypatch.setattr(config, "SYNC_ENABLED", "1")
-    assert client.get("/api/sync/pulse?dept=supply", headers=h).json["stale"] is True  # never pulled
-    set_setting(conn, "lastPullAt", datetime.now(timezone.utc).isoformat())
-    conn.commit()
-    assert client.get("/api/sync/pulse?dept=supply", headers=h).json["stale"] is False
+    assert "stale" not in client.get("/api/sync/pulse?dept=supply", headers=h).json  # no connection notice (user)

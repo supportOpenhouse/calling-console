@@ -153,9 +153,12 @@ def test_list_and_detail(client, conn):
     agent = make_agent(conn)
     camp = make_campaign(conn, agent=agent, status="DRAFT", use_case_id=uc["id"])
     make_campaign(conn, agent=agent, status="RUNNING")
-    make_lead(conn, camp, phone="+919810000001", status="CONNECTED", attempts=1, final_tag="qualified")
-    make_lead(conn, camp, phone="+919810000002", status="NOT_CONNECTED", attempts=1)
+    talked = make_lead(conn, camp, phone="+919810000001", status="DONE", attempts=1, final_tag="qualified")
+    missed = make_lead(conn, camp, phone="+919810000002", status="NOT_CONNECTED", attempts=1)
     make_lead(conn, camp, phone="+919810000003")
+    t = datetime.now(timezone.utc) - timedelta(hours=1)
+    make_call(conn, phone=talked["phone"], outcome="CONNECTED", started_at=t, campaign=camp, lead=talked)
+    make_call(conn, phone=missed["phone"], outcome="NOT_PICKED", started_at=t, campaign=camp, lead=missed)
     make_batch(conn, camp)
     conn.commit()
     items = client.get("/api/departments/supply/campaigns?status=DRAFT", headers=h).get_json()["items"]
@@ -168,7 +171,8 @@ def test_list_and_detail(client, conn):
                           headers=h).get_json()["items"]) == 1
     d = client.get(f"/api/campaigns/{camp['id']}", headers=h).get_json()
     assert d["campaign"]["id"] == camp["id"] and d["agent"]["id"] == agent["id"] and d["use_case"]["id"] == uc["id"]
-    assert d["counters"]["by_status"] == {"CONNECTED": 1, "NOT_CONNECTED": 1, "PENDING": 1}
+    # connected = leads that had a connected call, though this one has moved on to DONE (1 Dec 2026: 1 vs 6 good)
+    assert d["counters"]["by_status"] == {"DONE": 1, "NOT_CONNECTED": 1, "PENDING": 1}
     assert (d["counters"]["dialed"], d["counters"]["connected"], d["counters"]["good"]) == (2, 1, 1)
     assert len(d["batches"]) == 1 and d["run"] is None
     ls = client.get(f"/api/campaigns/{camp['id']}/leads?status=PENDING", headers=h).get_json()

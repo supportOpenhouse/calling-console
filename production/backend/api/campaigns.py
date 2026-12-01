@@ -88,7 +88,8 @@ def list_campaigns(slug):
             conn,
             "SELECT c.*, u.name AS use_case_name, a.name AS agent_name, "
             "count(l.id) AS leads, count(l.id) FILTER (WHERE l.attempts > 0) AS dialed, "
-            "count(l.id) FILTER (WHERE l.status = 'CONNECTED') AS connected, "
+            "(SELECT count(DISTINCT k.lead_id) FROM call k WHERE k.campaign_id = c.id AND k.outcome = 'CONNECTED') "
+            "AS connected, "
             "count(l.id) FILTER (WHERE u.id IS NOT NULL AND lower(l.final_tag) IN "
             "(SELECT lower(t) FROM jsonb_array_elements_text(u.tag_taxonomy->'good') t)) AS good, "
             "count(l.id) FILTER (WHERE l.status = 'PENDING') AS pending "
@@ -235,7 +236,10 @@ def get_campaign(id):
             "counters": {"by_status": by_status,
                          "dialed": _one(conn, "SELECT count(*) AS n FROM lead WHERE campaign_id = %s AND attempts > 0",
                                         id)["n"],
-                         "connected": by_status.get("CONNECTED", 0), "good": good},
+                         # leads that had a connected call (after it they move on to DONE / DNC / ...)
+                         "connected": _one(conn, "SELECT count(DISTINCT lead_id) AS n FROM call WHERE campaign_id = %s "
+                                                 "AND outcome = 'CONNECTED' AND lead_id IS NOT NULL", id)["n"],
+                         "good": good},
             "batches": _all(conn, "SELECT * FROM batch WHERE campaign_id = %s ORDER BY round, created_at, id", id),
             "run": _one(conn, "SELECT * FROM scheduled_run WHERE campaign_id = %s ORDER BY created_at DESC, id DESC "
                               "LIMIT 1", id)})

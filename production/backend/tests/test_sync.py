@@ -1747,3 +1747,30 @@ def test_tick_runs_the_sync_only_when_due_then_a_quick_pull(conn, monkeypatch):
     assert ran == ["sync", "quick", "quick"]
     assert sync.is_sync_due(NOW, {"started_at": (NOW - timedelta(seconds=300)).isoformat()})
     assert not sync.is_sync_due(NOW, {"started_at": (NOW - timedelta(seconds=299)).isoformat()})
+
+
+def test_running_batch_progress_is_read_although_its_calls_were_created_at_upload(conn, bolna_stub):
+    """1 Dec 2026: Bolna stamps a batch's executions with its upload time, so a batch's progress after the first
+    minutes never fell in a created_at window (round 4 showed 0 of 3,672 while ~145 were done)."""
+    agent = make_agent(conn, bolna_agent_id="ba-1")
+    camp = make_campaign(conn, agent=agent)
+    batch = make_batch(conn, camp, status="running", bolna_batch_id="bb-old", scheduled_at=NOW - timedelta(hours=2))
+    set_col(conn, "batch", batch, created_at=NOW - timedelta(hours=2))
+    leads = [make_lead(conn, camp, phone=P(i), status="QUEUED") for i in range(1, 4)]
+    up = (NOW - timedelta(hours=2)).isoformat()
+    queued = [ex("ba-1", P(i), batch_id="bb-old", status="queued", at=NOW - timedelta(hours=2), updated_at=up)
+              for i in range(1, 4)]
+    for e in queued:
+        upsert_execution(conn, e, now=NOW)
+    done = {**queued[0], "status": "completed", "updated_at": (NOW - timedelta(minutes=1)).isoformat()}
+    busy = {**queued[1], "status": "busy", "updated_at": (NOW - timedelta(minutes=2)).isoformat(),
+            "telephony_data": {**queued[1]["telephony_data"], "hangup_provider_code": 3010}}
+    bolna_stub.executions = {"ba-1": [[done, busy, queued[2]]]}
+    report, reached = quick_pull(conn, NOW)  # its 15-minute created_at window holds none of them
+    assert reached and report["errors"] == []
+    assert [call_row(conn, e)["status"] for e in queued] == ["completed", "busy", "queued"]
+    assert [lead_row(conn, l)["attempts"] for l in leads] == [1, 1, 0]
+    bolna_stub.calls.clear()
+    quick_pull(conn, NOW + timedelta(seconds=10))  # nothing new: one request per status for the batch
+    pages = [a for n, a in bolna_stub.calls if n == "list_agent_executions"]
+    assert len(pages) == 1 + len(sync.BATCH_STATUSES)  # the agent's 15-minute page + one per status

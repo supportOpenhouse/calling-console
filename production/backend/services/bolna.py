@@ -177,16 +177,19 @@ def _utc_ms(t: datetime) -> str:
     return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
 
 
-def list_agent_executions(agent_id: str, page: int, page_size: int, *, since: datetime,
-                          until: datetime) -> tuple[list[dict], bool]:
+def list_agent_executions(agent_id: str, page: int, page_size: int, *, since: datetime, until: datetime,
+                          batch_id: str | None = None, status: str | None = None) -> tuple[list[dict], bool]:
     """One page of the agent's executions created in [since, until] (both inclusive, at most 7 days apart).
 
     Bolna requires the range: without from/to it answers with an arbitrary subset (1 Dec 2026: 7,800 of JMD's 60k+).
-    Inside a range the order is "by last run", not created_at, so callers page a range to its end."""
+    Inside a range the order is "by last run", not created_at, so callers page a range to its end. With `status`
+    (one value), the page is newest-updated first (checked live 1 Dec 2026): sync_active_batches reads a running
+    batch's changes that way. `batch_id` narrows to one batch."""
     if until - since > EXECUTIONS_MAX_RANGE:
         raise ValueError(f"executions range over 7 days: {since} - {until}")
+    extra = (f"&batch_id={batch_id}" if batch_id else "") + (f"&status={status}" if status else "")
     r = _req("GET", f"/v2/agent/{agent_id}/executions?page_number={page}&page_size={page_size}"
-                    f"&from={_utc_ms(since)}&to={_utc_ms(until)}")
+                    f"&from={_utc_ms(since)}&to={_utc_ms(until)}{extra}")
     if isinstance(r, list):
         return r, len(r) == page_size
     data = r.get("data") or []

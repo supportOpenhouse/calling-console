@@ -103,13 +103,21 @@ class BolnaStub:
         self._rec("update_agent", agent_id, agent, system_prompt)
         return {"agent_id": agent_id, "state": "updated"}
 
-    def list_agent_executions(self, agent_id, page, page_size, *, since, until):
-        """Like Bolna: only executions created in [since, until] (one without created_at always passes)."""
+    def list_agent_executions(self, agent_id, page, page_size, *, since, until, batch_id=None, status=None):
+        """Like Bolna: only executions created in [since, until] (one without created_at always passes), of
+        `batch_id` / `status` when given; with `status`, newest updated_at first, re-paged by `page_size`."""
         from backend.services.bolna import BolnaError, EXECUTIONS_MAX_RANGE
         from backend.services.classify import _parse_utc
         assert until - since <= EXECUTIONS_MAX_RANGE
         self._rec("list_agent_executions", agent_id, page, page_size)
         self.ranges.append((agent_id, since, until))
+        if batch_id or status:
+            rows = [e for p in self.executions.get(agent_id, []) for e in p
+                    if (not batch_id or e.get("batch_id") == batch_id) and (not status or e.get("status") == status)
+                    and ((t := _parse_utc(e.get("created_at"))) is None or since <= t <= until)]
+            rows.sort(key=lambda e: e.get("updated_at") or "", reverse=True)
+            chunk = rows[(page - 1) * page_size: page * page_size]
+            return chunk, page * page_size < len(rows)
         if agent_id in self.fail_agents:
             raise BolnaError(502, "<html>")
         # like Bolna: pages hold only the range's executions (a test's page layout is kept, empty pages dropped)

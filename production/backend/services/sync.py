@@ -963,6 +963,7 @@ def _run_steps(conn, report: dict, full: bool, max_pages: int | None, since: dat
     def executions():
         synced.update(sync_executions(conn, report, full=full, max_pages=max_pages, now=_utcnow(), since=since,
                                       attempted=attempted))
+        sync_active_batches(conn, report, _utcnow(), recent=True, attempted=attempted)
 
     def runs():
         report["runs_started"] = len(scheduler.dispatch_due_runs(conn, now=_utcnow(), errors=report["errors"]))
@@ -1045,9 +1046,68 @@ def run_sync(*, full: bool = False, max_pages: int | None = None, since: datetim
         return report
 
 
+# Bolna statuses an execution moves through once its batch starts (queued is where they all wait). The date filter
+# works on created_at = the batch's UPLOAD time for every contact in it, so a batch's later progress never shows in
+# "the last N minutes" (1 Dec 2026: round 4, uploaded 10:26, showed 0 of 3,672 dialled while Bolna had ~145 done).
+# A running batch is read per status instead, newest update first.
+BATCH_STATUSES = ("initiated", "ringing", "in-progress", "call-disconnected", "completed", "busy", "no-answer",
+                  "failed", "error", "canceled", "stopped", "balance-low")
+BATCH_RECENT = timedelta(hours=6)  # the 5-minute sync also re-reads batches started this recently (late tags)
+BATCH_PAGE_SIZE = 20
+BATCH_MAX_PAGES = 25  # per batch and status, per run
+
+
+def sync_active_batches(conn, report: dict, now: datetime, *, recent: bool = False,
+                        attempted: set[str] | None = None) -> None:
+    """Upsert what changed in every running batch (scheduled / running; with `recent`, also any started within
+    BATCH_RECENT): per BATCH_STATUSES value, that batch's executions newest-updated first, until a page brings
+    nothing new (Bolna `updated_at` equal to the stored one) -- then the older ones are unchanged too."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT b.id, b.bolna_batch_id, b.created_at, a.bolna_agent_id, a.id AS agent_id FROM batch b "
+            "JOIN campaign c ON c.id = b.campaign_id JOIN agent a ON a.id = c.agent_id "
+            "WHERE b.bolna_batch_id IS NOT NULL AND (b.status = ANY(%s) OR (%s AND b.scheduled_at >= %s)) "
+            "ORDER BY b.created_at", (["scheduled", "running"], recent, now - BATCH_RECENT))
+        batches = cur.fetchall()
+        agents = {}
+        for b in batches:
+            if b["agent_id"] not in agents:
+                cur.execute("SELECT * FROM agent WHERE id = %s", (b["agent_id"],))
+                agents[b["agent_id"]] = cur.fetchone()
+    conn.commit()
+    for b in batches:
+        since = b["created_at"] - timedelta(minutes=5)  # its executions are created with the batch
+        until = min(now, since + bolna.EXECUTIONS_MAX_RANGE)
+        try:
+            for status in BATCH_STATUSES:
+                for page in range(1, BATCH_MAX_PAGES + 1):
+                    items, has_more = bolna.list_agent_executions(b["bolna_agent_id"], page, BATCH_PAGE_SIZE,
+                                                                  since=since, until=until,
+                                                                  batch_id=b["bolna_batch_id"], status=status)
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT bolna_execution_id, raw->>'updated_at' AS u FROM call "
+                                    "WHERE bolna_execution_id = ANY(%s)", ([e["id"] for e in items],))
+                        stored = {r["bolna_execution_id"]: r["u"] for r in cur.fetchall()}
+                    conn.commit()
+                    changed = [e for e in items if not e.get("updated_at") or stored.get(e["id"]) != e["updated_at"]]
+                    for e in changed:
+                        report["executions_seen"] += 1
+                        try:
+                            upsert_execution(conn, e, agents[b["agent_id"]], now, report=report, attempted=attempted)
+                            report["calls_upserted"] += 1
+                        except Exception as err:
+                            conn.rollback()
+                            _record(report, f"execution {e.get('id')}: {_msg(err)}")
+                    if not changed or not has_more:
+                        break
+        except Exception as err:
+            conn.rollback()
+            _record(report, f"batch {b['id']} executions: {_msg(err)}")
+
+
 def quick_pull(conn, now: datetime) -> tuple[dict, bool]:
     """Every agent's executions created in the last QUICK_LOOKBACK (QUICK_PAGE_SIZE a page, up to
-    QUICK_MAX_PAGES), upserted like sync_executions. An execution whose Bolna `updated_at` matches the stored one is
+    QUICK_MAX_PAGES), upserted like sync_executions, then sync_active_batches for the running batches. An execution whose Bolna `updated_at` matches the stored one is
     skipped. Moves no cursor: only the 5-minute sync may say an agent is fully synced (close_stale_queued relies on
     it). Returns (report, True when Bolna answered for every agent)."""
     report = new_report()
@@ -1086,6 +1146,7 @@ def quick_pull(conn, now: datetime) -> tuple[dict, bool]:
             conn.rollback()
             reached = False
             _record(report, f"executions {agent['name']} ({agent['bolna_agent_id']}): {_msg(err)}")
+    sync_active_batches(conn, report, now)  # a running batch's progress (its calls' created_at is its upload time)
     return report, reached
 
 
