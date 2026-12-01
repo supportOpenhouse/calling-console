@@ -159,7 +159,9 @@ def test_list_and_detail(client, conn):
     t = datetime.now(timezone.utc) - timedelta(hours=1)
     make_call(conn, phone=talked["phone"], outcome="CONNECTED", started_at=t, campaign=camp, lead=talked)
     make_call(conn, phone=missed["phone"], outcome="NOT_PICKED", started_at=t, campaign=camp, lead=missed)
-    make_batch(conn, camp)
+    batch = make_batch(conn, camp)
+    make_call(conn, phone="+919810000011", outcome="CONNECTED", started_at=t, campaign=camp, batch=batch)
+    make_call(conn, phone="+919810000012", outcome="UNKNOWN", status="queued", started_at=t, campaign=camp, batch=batch)
     conn.commit()
     items = client.get("/api/departments/supply/campaigns?status=DRAFT", headers=h).get_json()["items"]
     assert len(items) == 1
@@ -175,6 +177,7 @@ def test_list_and_detail(client, conn):
     assert d["counters"]["by_status"] == {"DONE": 1, "NOT_CONNECTED": 1, "PENDING": 1}
     assert (d["counters"]["dialed"], d["counters"]["connected"], d["counters"]["good"]) == (2, 1, 1)
     assert len(d["batches"]) == 1 and d["run"] is None
+    assert (d["batches"][0]["dialed"], d["batches"][0]["connected"]) == (1, 1)  # live, the queued one not dialled
     ls = client.get(f"/api/campaigns/{camp['id']}/leads?status=PENDING", headers=h).get_json()
     assert ls["total"] == 1 and ls["items"][0]["phone"] == "+919810000003"
     assert client.get(f"/api/campaigns/{camp['id']}/leads", headers=h).get_json()["total"] == 3

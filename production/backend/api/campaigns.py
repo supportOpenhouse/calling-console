@@ -16,6 +16,7 @@ from ..db import get_conn
 from ..services import bolna, rbac
 from ..services.audit import audit
 from ..services.budget import confirm_chunks
+from ..services.classify import NOT_DIALED_STATUSES
 from ..services.errors import bad_request, conflict
 from ..services.lead_import import build_leads, guess_column_map, parse_lead_file, spoken_bhk
 from ..services.ist import in_window, next_window_start
@@ -240,7 +241,15 @@ def get_campaign(id):
                          "connected": _one(conn, "SELECT count(DISTINCT lead_id) AS n FROM call WHERE campaign_id = %s "
                                                  "AND outcome = 'CONNECTED' AND lead_id IS NOT NULL", id)["n"],
                          "good": good},
-            "batches": _all(conn, "SELECT * FROM batch WHERE campaign_id = %s ORDER BY round, created_at, id", id),
+            # counted live from the calls (the stored batch.dialed / connected wait for the 5-minute rollup):
+            # dialed = calls that went out, not the queued / refused executions Bolna lists at upload
+            "batches": _all(conn, "SELECT b.*, "
+                                  "(SELECT count(*) FROM call k WHERE k.batch_id = b.id "
+                                  "AND lower(k.status) <> ALL(%s)) AS dialed, "
+                                  "(SELECT count(*) FROM call k WHERE k.batch_id = b.id "
+                                  "AND k.outcome = 'CONNECTED') AS connected "
+                                  "FROM batch b WHERE b.campaign_id = %s ORDER BY b.round, b.created_at, b.id",
+                            list(NOT_DIALED_STATUSES), id),
             "run": _one(conn, "SELECT * FROM scheduled_run WHERE campaign_id = %s ORDER BY created_at DESC, id DESC "
                               "LIMIT 1", id)})
     finally:
