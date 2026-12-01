@@ -537,10 +537,12 @@ def test_sync_executions_pages_the_lookback_range(conn, bolna_stub):
                              "ba-idle": [[ex("ba-idle", P(4))]]}
     report = new_report()
     assert sync_executions(conn, report, max_pages=6, now=NOW) == {agent["id"], idle["id"]}
-    # Bolna's order inside a range is not created_at: every page of the range is read
-    assert sorted(a for n, a in bolna_stub.calls if n == "list_agent_executions") == [
-        ("ba-1", 1, 50), ("ba-1", 2, 50), ("ba-idle", 1, 50)]
-    assert ("ba-1", NOW - timedelta(minutes=105), NOW) in bolna_stub.ranges
+    # a normal sync reads SYNC_SLICE (1 h) ranges, oldest first, back to back from the lookback to now
+    assert [(f, t) for a, f, t in bolna_stub.ranges if a == "ba-1"] == [
+        (NOW - timedelta(minutes=105), NOW - timedelta(minutes=45)),
+        (NOW - timedelta(minutes=45) + timedelta(milliseconds=1), NOW)]
+    assert sync.SYNC_SLICE == timedelta(hours=1)
+    assert get_setting(conn, sync.LAST_PULL) is not None  # a long sync keeps the "no update from Bolna" notice quiet
     assert sync.LOOKBACK_OVERLAP == timedelta(minutes=45)
     assert (report["agents"], report["executions_seen"], report["calls_upserted"]) == (2, 3, 3)
     assert call_row(conn, new) and call_row(conn, overlap) and call_row(conn, old) is None
@@ -557,7 +559,8 @@ def test_sync_executions_page_cap(conn, bolna_stub):
     assert sync_executions(conn, report, max_pages=2, now=NOW) == set()  # capped: not synced fully
     assert report["calls_upserted"] == 2
     assert report["errors"] == [f"executions {agent['name']} (ba-1): capped at 2 pages"]
-    assert get_setting(conn, cursor_key(agent["id"])) is None  # and the cursor stays
+    # the cursor moves past the slices read in full, not past the capped one (its unread call is 30 min old)
+    assert NOW - timedelta(hours=2) < _parse(get_setting(conn, cursor_key(agent["id"]))) < NOW - timedelta(minutes=30)
     report = new_report()
     assert sync_executions(conn, report, max_pages=None, now=NOW) == {agent["id"]}  # no cap
     assert (report["executions_seen"], report["calls_upserted"], report["errors"]) == (3, 3, [])
@@ -581,7 +584,7 @@ def test_full_sync_rereads_full_lookback_and_since_backfills_in_7_day_ranges(con
     assert all(b[0] - a[1] == timedelta(milliseconds=1) for a, b in zip(ranges, ranges[1:]))  # no gap, no overlap
 
 
-def test_capped_agent_keeps_its_cursor_and_the_other_moves(conn, bolna_stub):
+def test_capped_agent_checkpoints_its_cursor_and_the_other_moves(conn, bolna_stub):
     busy, calm = make_agent(conn, bolna_agent_id="ba-busy"), make_agent(conn, bolna_agent_id="ba-calm")
     before = (NOW - timedelta(hours=1)).isoformat()  # lookback: NOW - 1h45
     for a in (busy, calm):
@@ -595,7 +598,8 @@ def test_capped_agent_keeps_its_cursor_and_the_other_moves(conn, bolna_stub):
     report = new_report()
     assert sync_executions(conn, report, max_pages=2, now=NOW) == {calm["id"]}
     assert report["errors"] == [f"executions {busy['name']} (ba-busy): capped at 2 pages"]
-    assert get_setting(conn, cursor_key(busy["id"])) == before
+    # busy: its first slice (empty) was read in full, the second capped -> the next run starts at that slice
+    assert get_setting(conn, cursor_key(busy["id"])) == (NOW - timedelta(minutes=45)).isoformat() != before
     assert get_setting(conn, cursor_key(calm["id"])) == NOW.isoformat()
 
 
@@ -610,7 +614,8 @@ def test_busy_agent_reaching_its_lookback_within_the_cap_is_synced(conn, bolna_s
     bolna_stub.executions = {"ba-busy": pages}
     r = run_sync()  # the default cap
     assert sync.MAX_PAGES == 200 and r["errors"] == [] and r["calls_upserted"] == 199
-    assert [a[1] for n, a in bolna_stub.calls if n == "list_agent_executions"] == list(range(1, 201))
+    # two 1-hour slices: the older one empty (1 request), the newer one 199 pages; empty pages don't count
+    assert [a[1] for n, a in bolna_stub.calls if n == "list_agent_executions"] == [1, *range(1, 200)]
     assert _parse(get_setting(conn, cursor_key(agent["id"]))) > now
 
 
@@ -636,7 +641,8 @@ def test_failed_execution_does_not_stop_the_agent(conn, bolna_stub):
     assert sync_executions(conn, report, max_pages=6, now=NOW) == set()
     assert len(report["errors"]) == 1 and report["errors"][0].startswith(f"execution {bad['id']}: ")
     assert report["calls_upserted"] == 1 and call_row(conn, good) is not None
-    assert get_setting(conn, cursor_key(agent["id"])) is None
+    # the cursor never passes the slice with the failed execution (both calls are 30-40 min old)
+    assert _parse(get_setting(conn, cursor_key(agent["id"]))) < NOW - timedelta(minutes=40)
 
 
 # ---------------------------------------------------------------- rollup
@@ -1420,7 +1426,8 @@ def test_capped_executions_sync_never_closes_queued_leads(conn, bolna_stub, monk
     assert r["calls_upserted"] == 1
     assert (lead_row(conn, lead)["status"], lead_row(conn, lead)["attempts"]) == ("QUEUED", 1)
     assert dialled(bolna_stub) == []
-    assert get_setting(conn, cursor_key(agent["id"])) is None  # the cursor stays
+    # the cursor stops before the capped slice (its unread call is 20 min old): nothing after it counts as fetched
+    assert _parse(get_setting(conn, cursor_key(agent["id"]))) < now - timedelta(minutes=20)
 
 
 def test_sync_pushes_to_di_and_saves_report(conn, bolna_stub, monkeypatch):
@@ -1607,7 +1614,7 @@ def test_run_sync_script_max_pages_0_pages_past_the_cap(conn, bolna_stub, capsys
     assert run_sync_script.main(["--max-pages", "0"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["errors"] == [] and report["calls_upserted"] == 45
-    assert [a[1] for n, a in bolna_stub.calls if n == "list_agent_executions"] == list(range(1, 46))
+    assert sum(1 for n, a in bolna_stub.calls if n == "list_agent_executions" and a[0] == "ba-stuck") > 45  # + slices
     assert get_setting(conn, cursor_key(agent["id"])) is not None  # synced fully: the cursor moved
     with pytest.raises(ValueError, match="max_pages"):
         run_sync(max_pages=-1)
@@ -1707,8 +1714,8 @@ def test_quick_pull_upserts_every_agents_recent_changes_and_moves_no_cursor(conn
                              "ba-idle": [[idle]]}
     report, reached = quick_pull(conn, NOW)
     assert reached and report["errors"] == []
-    assert sorted(a for n, a in bolna_stub.calls if n == "list_agent_executions") == [
-        ("ba-1", 1, 20), ("ba-1", 2, 20), ("ba-idle", 1, 20)]
+    # page 2 holds only an hour-old call: outside the range, so Bolna (and the stub) has no page 2
+    assert sorted(a for n, a in bolna_stub.calls if n == "list_agent_executions") == [("ba-1", 1, 20), ("ba-idle", 1, 20)]
     assert {(f, t) for _, f, t in bolna_stub.ranges} == {(NOW - sync.QUICK_LOOKBACK, NOW)}
     assert report["calls_upserted"] == 3
     assert call_row(conn, new) and call_row(conn, idle) and call_row(conn, old) is None

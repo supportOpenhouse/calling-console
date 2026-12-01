@@ -72,6 +72,7 @@ MAX_PAGES = 200  # per agent and normal run: 10,000 calls (JMD dials 5,000+ a da
 # Each agent's executions are paged back to its last full sync minus this overlap (FIRST_LOOKBACK without one):
 # calls last about 10 minutes at most, plus the extraction lag.
 LOOKBACK_OVERLAP = timedelta(minutes=45)
+SYNC_SLICE = timedelta(hours=1)  # a normal sync's range size (see sync_executions: cursor checkpoints)
 FIRST_LOOKBACK = timedelta(hours=48)
 FULL_LOOKBACK = timedelta(days=2)  # the nightly full sync re-reads this much (late extraction / tags)
 # create_round writes a 'creating' batch just before it calls Bolna; one still 'creating' after this is stuck.
@@ -585,13 +586,16 @@ def cursor_key(agent_id: str) -> str:
     return f"lastExecutionSyncAt:{agent_id}"
 
 
-def execution_ranges(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
-    """[since, until] cut into ranges Bolna's executions list accepts (at most 7 days each), newest first."""
+def execution_ranges(since: datetime, until: datetime,
+                     span: timedelta = bolna.EXECUTIONS_MAX_RANGE) -> list[tuple[datetime, datetime]]:
+    """[since, until] cut into back-to-back ranges of at most `span` (Bolna accepts at most 7 days), oldest first."""
+    if span > bolna.EXECUTIONS_MAX_RANGE:
+        raise ValueError("span over Bolna's 7-day range")
     out = []
-    while until >= since:
-        frm = max(since, until - bolna.EXECUTIONS_MAX_RANGE)
-        out.append((frm, until))
-        until = frm - timedelta(milliseconds=1)
+    while since <= until:
+        to = min(until, since + span)
+        out.append((since, to))
+        since = to + timedelta(milliseconds=1)
     return out
 
 
@@ -625,7 +629,11 @@ def sync_executions(conn, report: dict, *, full: bool = False, max_pages: int | 
             frm = since or (_parse_utc(last) - LOOKBACK_OVERLAP if last else now - FIRST_LOOKBACK)
             if full and since is None:
                 frm = min(frm, now - FULL_LOOKBACK)
-            for r_from, r_to in execution_ranges(frm, now):
+            # A normal sync reads SYNC_SLICE ranges oldest first and moves the cursor past each one it finished, so a
+            # capped run still makes progress (1 Dec 2026: a capped JMD re-read the same 10,000 calls every sync,
+            # ~4 minutes each, holding the lock the live pull needs). Full syncs and backfills keep their cursor rule.
+            checkpoint = not full and since is None
+            for r_from, r_to in execution_ranges(frm, now, SYNC_SLICE if checkpoint else bolna.EXECUTIONS_MAX_RANGE):
                 page = 1
                 while not capped:
                     if max_pages is not None and pages >= max_pages:
@@ -633,7 +641,7 @@ def sync_executions(conn, report: dict, *, full: bool = False, max_pages: int | 
                         break
                     items, has_more = bolna.list_agent_executions(agent["bolna_agent_id"], page, PAGE_SIZE,
                                                                   since=r_from, until=r_to)
-                    pages += 1
+                    pages += 1 if items else 0  # the cap is on calls read; an empty hourly slice is one cheap request
                     for e in items:
                         report["executions_seen"] += 1
                         try:
@@ -648,6 +656,12 @@ def sync_executions(conn, report: dict, *, full: bool = False, max_pages: int | 
                     page += 1
                 if capped:
                     break
+                if checkpoint and ok and r_to < now:  # this range is done: the next run starts after it
+                    set_setting(conn, cursor_key(agent["id"]), _iso(r_to))
+                # Bolna answered: keeps the live-pull notice ("no update from Bolna for 2+ minutes") quiet while a
+                # long sync holds the lock the 10-second pull needs
+                set_setting(conn, LAST_PULL, _iso(_utcnow()))
+                conn.commit()
             if ok and not capped:
                 set_setting(conn, cursor_key(agent["id"]), _iso(now))
                 conn.commit()

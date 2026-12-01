@@ -112,12 +112,12 @@ class BolnaStub:
         self.ranges.append((agent_id, since, until))
         if agent_id in self.fail_agents:
             raise BolnaError(502, "<html>")
-        pages = self.executions.get(agent_id, [])
+        # like Bolna: pages hold only the range's executions (a test's page layout is kept, empty pages dropped)
+        pages = [kept for p in self.executions.get(agent_id, [])
+                 if (kept := [e for e in p if (t := _parse_utc(e.get("created_at"))) is None or since <= t <= until])]
         if page < 1 or page > len(pages):
             return [], False
-        keep = [e for e in pages[page - 1]
-                if (t := _parse_utc(e.get("created_at"))) is None or since <= t <= until]
-        return keep, page < len(pages)
+        return pages[page - 1], page < len(pages)
 
     def get_user(self):  # a read: not in `calls`, whose emptiness the tests use to mean "nothing was sent to Bolna"
         return {"wallet": self.wallet, "concurrency": {"max": 10, "current": 0}}
