@@ -3,10 +3,11 @@ from __future__ import annotations
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, data: dict | None = None):
         super().__init__(message)
         self.status = status
         self.message = message
+        self.data = data or {}  # extra JSON fields next to "error" (e.g. code + numbers the UI acts on)
 
 
 def bad_request(msg: str) -> ApiError:

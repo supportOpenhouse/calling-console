@@ -282,3 +282,25 @@ def test_sync_runs_and_status(client, conn, bolna_stub):
     assert client.post("/api/sync", headers=v, json={}).status_code == 403
     assert client.get("/api/sync/status", headers=v).status_code == 200
     assert client.get("/api/sync/status").status_code == 401
+
+
+def test_run_over_budget_stops_until_the_user_confirms_chunks(client, conn, bolna_stub):
+    from datetime import datetime, timedelta, timezone
+    from .factories import make_call
+    u, h = _hdr(conn)
+    uc, agent, ds = _setup(conn)  # 1 row
+    _insert(conn, "dataset_lead", dataset_id=ds["id"], phone="+919810000077", data=psycopg2.extras.Json({}))
+    _insert(conn, "dataset_lead", dataset_id=ds["id"], phone="+919810000078", data=psycopg2.extras.Json({}))
+    c = make_call(conn, phone="+919999999999", started_at=datetime.now(timezone.utc) - timedelta(days=1), agent=agent)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE call SET cost = 4 WHERE id = %s", (c["id"],))
+    conn.commit()
+    wid = _create(client, h, uc, agent, ds).get_json()["id"]
+    bolna_stub.wallet = 9.0  # 2 dials of the 3
+    r = client.post(f"/api/workflows/{wid}/run", headers=h, json={})
+    j = r.get_json()
+    assert r.status_code == 409 and j["code"] == "over_budget" and j["budget"]["chunks"] == 2, j
+    assert "3 dials selected" in j["error"] and "about 2" in j["error"]
+    assert client.get(f"/api/workflows/{wid}", headers=h).get_json()["runs"] == []  # stopped: nothing created
+    r = client.post(f"/api/workflows/{wid}/run", headers=h, json={"chunked": True})  # the user's yes
+    assert r.status_code == 200 and r.get_json()["leads"] == 3

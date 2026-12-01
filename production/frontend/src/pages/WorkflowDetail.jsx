@@ -10,6 +10,7 @@ import WorkflowBuilder from '../components/WorkflowBuilder.jsx';
 import WorkflowGraph from '../components/WorkflowGraph.jsx';
 import { IconEdit, IconPlus } from '../components/icons.jsx';
 import BudgetLine from '../components/BudgetLine.jsx';
+import { startInChunks } from '../utils/chunks.js';
 
 export default function WorkflowDetail() {
   const { dept, id } = useParams();
@@ -68,9 +69,9 @@ function WorkflowDetailFor({ dept, id, manage, admin }) {
   }
   const fmtRun = (r) => (r.campaign_id === null
     ? 'Nothing to dial: the segment is empty, cooling, or already queued.'
-    : `${r.leads} lead(s) queued${r.cooled ? `, ${r.cooled} skipped by cooling` : ''} · planned ${fmtIST(r.planned_start)}`);
+    : `${r.leads} lead(s) queued${r.cooled ? `, ${r.cooled} skipped by cooling` : ''} · planned ${fmtIST(r.planned_start)}${r.deferred ? ` · ${r.deferred} wait for the next chunk (Bolna budget)` : ''}`);
   const run = (requested_start) => act(
-    () => api.post(`/api/workflows/${id}/run`, { ignore_cooling: ignoreCooling, ...(requested_start ? { requested_start } : {}) }, { silent: true }), fmtRun);
+    () => startInChunks((x) => api.post(`/api/workflows/${id}/run`, { ignore_cooling: ignoreCooling, ...(requested_start ? { requested_start } : {}), ...x }, { silent: true })), fmtRun);
   const toggle = () => act(() => api.post(`/api/workflows/${id}/toggle`, { active: !wf.active }, { silent: true }), () => (wf.active ? 'Deactivated' : 'Activated'));
   async function remove() {
     if (!window.confirm('Delete this workflow? Past campaigns and calls are kept.')) return;

@@ -717,14 +717,21 @@ def test_send_template_errors(monkeypatch):
     assert posts[0]["json"]["from"] == "+918000000009"
 
 
-def test_run_over_the_wallet_creates_nothing(conn, bolna_stub):
+def test_run_over_the_wallet_dials_the_chunk_it_covers(conn, bolna_stub):
     from ..services.budget import BudgetError
     agent, uc, ds, wf = _run_setup(conn)  # 3 phones
     c = make_call(conn, phone="+919999999999", started_at=NOW - timedelta(days=1), agent=agent)
     _set(conn, "call", c["id"], cost=4.0)  # 4 cents a dial
     conn.commit()
-    bolna_stub.wallet = 9.0  # 2 dials fit
-    with pytest.raises(BudgetError, match="about 2 dials fit"):
+    bolna_stub.wallet = 2.0  # not one dial: refused, nothing created
+    with pytest.raises(BudgetError, match="does not cover one dial"):
         run_workflow(conn, wf, immediate=True, now=NOW)
     conn.rollback()
-    assert _campaigns_of(conn, wf) == []  # nothing holds the phones: a smaller run can take them
+    assert _campaigns_of(conn, wf) == []
+    bolna_stub.wallet = 9.0  # 2 of the 3 dials fit: the campaign takes all 3, the first chunk dials 2
+    out = run_workflow(conn, wf, immediate=True, now=NOW)  # NOW is inside the window: it dials straight away
+    conn.commit()
+    [camp] = _campaigns_of(conn, wf)
+    assert out["run_id"] is None and out["leads"] == 3 and out["deferred"] == 1
+    assert sorted(r["status"] for r in _all(conn, "select status from lead where campaign_id = %s", camp["id"])) == [
+        "PENDING", "QUEUED", "QUEUED"]  # the third waits for the next chunk

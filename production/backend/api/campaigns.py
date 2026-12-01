@@ -15,6 +15,7 @@ from psycopg2.extras import Json, execute_values
 from ..db import get_conn
 from ..services import bolna, rbac
 from ..services.audit import audit
+from ..services.budget import confirm_chunks
 from ..services.errors import bad_request, conflict
 from ..services.lead_import import build_leads, guess_column_map, parse_lead_file, spoken_bhk
 from ..services.ist import in_window, next_window_start
@@ -165,6 +166,9 @@ def create_campaign(slug):
         if p.get("scheduled_at") is None:
             raise bad_request("scheduled_at is required to schedule a campaign")
         when = parse_iso(p["scheduled_at"], "scheduled_at")
+    chunked = p.get("chunked", False)
+    if not isinstance(chunked, bool):
+        raise bad_request("chunked must be true or false")
     speak_bhk = p.get("speak_bhk", False)
     if not isinstance(speak_bhk, bool):
         raise bad_request("speak_bhk must be true or false")
@@ -186,6 +190,8 @@ def create_campaign(slug):
             for lead in built["leads"]:
                 if lead["variables"].get("bhk"):
                     lead["variables"]["bhk"] = spoken_bhk(lead["variables"]["bhk"])
+        if mode != "draft":  # before anything is saved: more leads than the wallet covers needs chunked=true
+            confirm_chunks(conn, agent["id"], len(built["leads"]), chunked)
         with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO campaign (name, agent_id, vertical, from_number, notes, column_map, redial_policy, "
@@ -270,6 +276,7 @@ def campaign_leads(id):
 @require_auth()
 def plan_campaign(id):
     body = request.get_json(silent=True) or {}
+    chunked = _chunked(body)
     when = body.get("scheduled_at")
     when = parse_iso(when, "scheduled_at") if when is not None else None
     conn = get_conn()
@@ -277,6 +284,7 @@ def plan_campaign(id):
         camp = rbac.load_scoped(conn, "campaign", id, g.user, "manage")
         if camp["status"] != "DRAFT":
             raise conflict("only a draft campaign can be planned")
+        confirm_chunks(conn, camp["agent_id"], _pending_count(conn, id), chunked)
         run = plan_run(conn, dept=camp["vertical"], campaign_id=id, use_case_id=camp["use_case_id"],
                        purpose=camp["purpose"], priority=camp["priority"], requested_start=when, user_id=g.user["id"])
         audit(conn, g.user["id"], "campaign.plan", "campaign", id,
@@ -285,6 +293,18 @@ def plan_campaign(id):
         return jsonify(run)
     finally:
         conn.close()
+
+
+def _chunked(body: dict) -> bool:
+    """The user's yes to splitting an over-budget start into chunks (budget.confirm_chunks)."""
+    chunked = body.get("chunked", False)
+    if not isinstance(chunked, bool):
+        raise bad_request("chunked must be true or false")
+    return chunked
+
+
+def _pending_count(conn, campaign_id: str) -> int:
+    return _all(conn, "SELECT count(*) AS n FROM lead WHERE campaign_id = %s AND status = 'PENDING'", campaign_id)[0]["n"]
 
 
 def _dial_at(window_start: str, window_end: str, now: datetime) -> datetime | None:
@@ -317,9 +337,11 @@ def _start_round(conn, camp: dict, now: datetime, note: str | None = None, on_fa
 @bp.post("/campaigns/<id>/start-now")
 @require_auth()
 def start_now(id):
+    chunked = _chunked(request.get_json(silent=True) or {})
     conn = get_conn()
     try:
         camp = rbac.load_scoped(conn, "campaign", id, g.user, "admin")
+        confirm_chunks(conn, camp["agent_id"], _pending_count(conn, id), chunked)
         return jsonify(_start_round(conn, camp, datetime.now(timezone.utc)))
     finally:
         conn.close()
@@ -354,6 +376,7 @@ def resume(id):
     """409 while a batch may still dial; else a FIRST round over the PENDING leads. QUEUED leads (of a batch the pause
     stopped) are never handed back here: the sync's close_stale_queued closes the ones Bolna never reached once it has
     fetched every call made before the stop, and auto-redial takes them."""
+    chunked = _chunked(request.get_json(silent=True) or {})
     conn = get_conn()
     try:
         camp = rbac.load_scoped(conn, "campaign", id, g.user, "manage")
@@ -361,6 +384,7 @@ def resume(id):
             raise conflict("only a paused campaign can be resumed")
         if _active_batches(conn, id):
             raise conflict("a batch may still be dialling")
+        confirm_chunks(conn, camp["agent_id"], _pending_count(conn, id), chunked)
         now = datetime.now(timezone.utc)
         with conn.cursor() as cur:  # create_round refuses a PAUSED campaign
             cur.execute("UPDATE campaign SET status = 'RUNNING', paused_at = NULL, updated_at = now() WHERE id = %s "
@@ -404,7 +428,8 @@ def stop(id):
 @bp.post("/campaigns/<id>/redial")
 @require_auth()
 def redial(id):
-    ignore_gap = (request.get_json(silent=True) or {}).get("ignore_gap", False)
+    body = request.get_json(silent=True) or {}
+    ignore_gap, chunked = body.get("ignore_gap", False), _chunked(body)
     if not isinstance(ignore_gap, bool):
         raise bad_request("ignore_gap must be true or false")
     conn = get_conn()
@@ -415,6 +440,8 @@ def redial(id):
         now = datetime.now(timezone.utc)
         eligible = eligible_redial_leads(conn, camp, now + timedelta(days=365) if ignore_gap else now)
         policy = policy_of(camp)
+        if eligible:
+            confirm_chunks(conn, camp["agent_id"], len(eligible), chunked)
         res = create_round(conn, camp, eligible, "REDIAL", _dial_at(policy["window_start"], policy["window_end"], now),
                            now=now)
         audit(conn, g.user["id"], "campaign.redial", "campaign", id,

@@ -322,8 +322,9 @@ def create_round(conn, campaign: dict, leads: list[dict], kind: str, when: datet
       0. Re-read the campaign's status (FOR UPDATE): PAUSED, STOPPED or COMPLETED -> return with skipped.
       1. guard_leads; DNC leads -> DNC, cooled leads -> DONE with their skip_tag (skipped_cooling or
          skipped_in_flight). Commit.
-      2. Nothing dialable -> return with skipped. 2b. budget.require: raises BudgetError (409) after a
-         balance-low pause until a top-up, or when the round costs more than the wallet; no lead is claimed.
+      2. Nothing dialable -> return with skipped. 2b. budget.allowed_dials: over budget, only the first N leads
+         the wallet covers go on (result "deferred" = the rest, left as they were); raises BudgetError (409) after
+         a balance-low pause until a top-up, or when not one dial fits; no lead is claimed then.
       3. Group by from-number; round numbers continue from max(batch.round). A missing agent raises here.
       4. Per group: lock the group's phones (PHONE_LOCK); phones newly on the DNC list -> DNC; phones newly
          QUEUED in another campaign -> DONE/skipped_in_flight on a FIRST round, untouched on a REDIAL round;
@@ -341,7 +342,7 @@ def create_round(conn, campaign: dict, leads: list[dict], kind: str, when: datet
     for name, t in (("now", now), ("when", when)):
         if t is not None and t.tzinfo is None:
             raise ValueError(f"{name} must be timezone-aware")
-    result = {"batch_ids": [], "leads": 0, "scheduled_at": None, "skipped": None, "dnc": [], "cooled": []}
+    result = {"batch_ids": [], "leads": 0, "scheduled_at": None, "skipped": None, "dnc": [], "cooled": [], "deferred": 0}
 
     # 0. The campaign as it is now, not as the caller read it. The lock holds until step 1 commits.
     with conn.cursor() as cur:
@@ -372,8 +373,11 @@ def create_round(conn, campaign: dict, leads: list[dict], kind: str, when: datet
     # 2.
     if not dialable:
         return {**result, "skipped": NO_ELIGIBLE}
-    # 2b. The Bolna wallet: refused (BudgetError, nothing claimed) while balance-low or over budget.
-    budget.require(conn, campaign["agent_id"], len(dialable), now)
+    # 2b. The Bolna wallet: only the chunk it covers goes out; the rest stay PENDING (untouched) for the next chunk.
+    # Refused (BudgetError, nothing claimed) while balance-low or when not one dial fits.
+    allowed = budget.allowed_dials(conn, campaign["agent_id"], len(dialable), now)
+    result["deferred"] = len(dialable) - allowed
+    dialable = dialable[:allowed]
 
     # 3.
     policy = policy_of(campaign)
@@ -411,6 +415,31 @@ def create_round(conn, campaign: dict, leads: list[dict], kind: str, when: datet
     return {**result, "leads": queued, "scheduled_at": scheduled_at}
 
 
+def maybe_next_chunk(conn, campaign: dict, now: datetime) -> dict | None:
+    """Sync hook: a RUNNING campaign whose earlier round went out in a budget-sized chunk (budget.allowed_dials) still
+    has never-dialled PENDING leads. With no batch that may still dial, inside the policy's calling window, start the
+    next chunk (a FIRST round, sized to the wallet again). A BudgetError (still no budget) is left to the next sync."""
+    p = policy_of(campaign)
+    if campaign["status"] != "RUNNING" or not in_window(now, p["window_start"], p["window_end"]):
+        return None
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM batch WHERE campaign_id = %s AND status = ANY(%s) LIMIT 1",
+                    (campaign["id"], ACTIVE_BATCH_STATUSES))
+        if cur.fetchone():
+            return None
+        cur.execute("SELECT * FROM lead WHERE campaign_id = %s AND status = 'PENDING' AND attempts = 0 "
+                    "AND last_outcome IS NULL ORDER BY created_at, id", (campaign["id"],))
+        pending = cur.fetchall()
+    conn.commit()
+    if not pending:
+        return None
+    try:
+        return create_round(conn, campaign, pending, "FIRST", None, now=now)
+    except budget.BudgetError:
+        conn.rollback()
+        return None
+
+
 def maybe_auto_redial(conn, campaign: dict, now: datetime) -> dict | None:
     """Sync hook: open the next REDIAL round of a RUNNING campaign that has no batch that may still dial, inside the
     policy's calling window only. Outside it nothing is pre-scheduled at Bolna (a phone put on the DNC list meanwhile
@@ -428,4 +457,8 @@ def maybe_auto_redial(conn, campaign: dict, now: datetime) -> dict | None:
     eligible = eligible_redial_leads(conn, campaign, now)
     if not eligible:
         return None
-    return create_round(conn, campaign, eligible, "REDIAL", None, now=now)
+    try:
+        return create_round(conn, campaign, eligible, "REDIAL", None, now=now)
+    except budget.BudgetError:  # no budget yet: the next sync tries again (the dashboard / budget line say why)
+        conn.rollback()
+        return None

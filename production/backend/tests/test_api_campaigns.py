@@ -579,3 +579,21 @@ def test_pause_resume_mid_sync_never_redials(client, conn, bolna_stub, monkeypat
     lead = _pause_mid_sync(conn, client, bolna_stub, monkeypatch, resume=True)
     assert _csv_phones(bolna_stub) == []
     assert _rows(conn, "SELECT status FROM lead WHERE id = %s", lead["id"])[0]["status"] == "QUEUED"
+
+
+def test_start_now_over_budget_needs_the_chunk_yes(client, conn, bolna_stub):
+    u, h = _hdr(conn, role="ADMIN", vertical="BOTH")
+    agent = make_agent(conn)
+    camp = make_campaign(conn, agent=agent, status="DRAFT")
+    for i in range(4):
+        make_lead(conn, camp, phone=f"+91981000{70 + i:04d}")
+    c = make_call(conn, phone="+919999999999", started_at=datetime.now(timezone.utc) - timedelta(days=1), agent=agent)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE call SET cost = 3 WHERE id = %s", (c["id"],))
+    conn.commit()
+    bolna_stub.wallet = 7.0  # 2 of 4
+    r = client.post(f"/api/campaigns/{camp['id']}/start-now", headers=h, json={})
+    assert r.status_code == 409 and r.get_json()["code"] == "over_budget" and r.get_json()["budget"]["chunks"] == 2
+    assert bolna_stub.calls == []
+    r = client.post(f"/api/campaigns/{camp['id']}/start-now", headers=h, json={"chunked": True})
+    assert r.status_code == 200 and (r.get_json()["leads"], r.get_json()["deferred"]) == (2, 2)

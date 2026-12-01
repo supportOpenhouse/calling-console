@@ -5,6 +5,7 @@ import { toast } from '../utils/toast.js';
 import { dialTime, dialTimeText, fmtIST } from '../utils/format.js';
 import RedialPolicyFields from './RedialPolicyFields.jsx';
 import { Why } from './ui.jsx';
+import { startInChunks } from '../utils/chunks.js';
 
 // campaign = the campaign row. head = head of the department or owner (may start now); owner = may delete.
 // onChanged reloads the page data; onDeleted leaves the page.
@@ -41,7 +42,7 @@ export default function CampaignControls({ campaign, head, owner, onChanged, onD
   const post = (path, body) => api.post(`/api/campaigns/${id}/${path}`, body ?? {}, { silent: true });
   const sure = (msg) => window.confirm(msg);
 
-  const plan = (scheduled_at) => act(() => post('plan', scheduled_at ? { scheduled_at } : {}),
+  const plan = (scheduled_at) => act(() => startInChunks((x) => post('plan', { ...(scheduled_at ? { scheduled_at } : {}), ...x })),
     (r) => `Planned for ${fmtIST(r.planned_start)}`);
   // pause and stop answer {stopped, errors}: errors mean a batch may still be dialling, so never report plain success.
   const halt = (verb, done) => (r) => {
@@ -56,18 +57,18 @@ export default function CampaignControls({ campaign, head, owner, onChanged, onD
   const round = (label) => (r) => {
     if (r.skipped) return { msg: `${label}: nobody queued — ${r.skipped}`, type: 'error' };
     const at = r.scheduled_at && new Date(r.scheduled_at).getTime() > Date.now() + 2 * 60000 ? `dials at ${fmtIST(r.scheduled_at)} IST` : 'dialling now';
-    return `${label}: ${r.leads} lead(s) queued · ${at}`;
+    return `${label}: ${r.leads} lead(s) queued · ${at}${r.deferred ? ` · ${r.deferred} wait for the next chunk (Bolna budget)` : ''}`;
   };
   const pause = () => act(() => post('pause'), halt('Pause', 'Paused'));
   // Leads a paused batch never reached are handed back by the next sync and redialled then, so "nobody new" is normal.
-  const resume = () => sure(`Resume this campaign? ${deptWhen()}`) && act(() => post('resume'),
+  const resume = () => sure(`Resume this campaign? ${deptWhen()}`) && act(() => startInChunks((x) => post('resume', x)),
     (r) => (r.leads ? round('Resumed')(r) : 'Resumed · leads the paused batch never reached are redialled after the next sync'));
   const stop = () => sure('Stop this campaign? Running batches are stopped at Bolna and no further rounds will run.')
     && act(() => post('stop'), halt('Stop', 'Stopped'));
   const start = () => sure(`Dial outside the calendar? This competes with whatever is running for the account's lines. ${deptWhen()}`)
-    && act(() => post('start-now'), round('Started'));
+    && act(() => startInChunks((x) => post('start-now', x)), round('Started'));
   const redial = (ignore_gap) => sure(`Redial every eligible lead${ignore_gap ? ', ignoring the gap' : ''}? ${policyWhen()}`)
-    && act(() => post('redial', { ignore_gap }), round('Redial'));
+    && act(() => startInChunks((x) => post('redial', { ignore_gap, ...x })), round('Redial'));
   const savePolicy = () => act(() => api.put(`/api/campaigns/${id}/policy`, { redial_policy: policy }, { silent: true }),
     () => { setEditPolicy(false); return 'Policy saved'; });
   async function remove() {

@@ -149,7 +149,7 @@ def test_nothing_dialable_skips_without_batch(conn, bolna_stub):
     _, camp, a, b, c = _abc(conn)
     r = create_round(conn, camp, [b, c], "FIRST", None)
     assert r == {"batch_ids": [], "leads": 0, "scheduled_at": None, "skipped": "no eligible leads",
-                 "dnc": [P(2)], "cooled": [P(3)]}
+                 "dnc": [P(2)], "cooled": [P(3)], "deferred": 0}
     assert bolna_stub.calls == [] and _batches(conn, camp) == []
     assert _campaign(conn, camp["id"])["status"] == "DRAFT"
 
@@ -346,7 +346,7 @@ def test_inactive_campaign_dials_nobody(conn, bolna_stub, status):
         cur.execute("update campaign set status = %s where id = %s", (status, camp["id"]))
     r = create_round(conn, camp, [a], "FIRST", None)
     assert r == {"batch_ids": [], "leads": 0, "scheduled_at": None, "skipped": "campaign not active",
-                 "dnc": [], "cooled": []}
+                 "dnc": [], "cooled": [], "deferred": 0}
     assert bolna_stub.calls == [] and _batches(conn, camp) == []
     assert _campaign(conn, camp["id"])["status"] == status and _lead(conn, a["id"])["status"] == "PENDING"
 
@@ -547,7 +547,7 @@ def test_redial_round_skips_in_flight_phone_and_leaves_lead(conn, bolna_stub):
     r = create_round(conn, camp, [busy], "REDIAL", None)
     # held back for this round only: not dialled, not marked, not reported as cooled
     assert r == {"batch_ids": [], "leads": 0, "scheduled_at": None, "skipped": "no eligible leads",
-                 "dnc": [], "cooled": []}
+                 "dnc": [], "cooled": [], "deferred": 0}
     assert bolna_stub.calls == [] and _batches(conn, camp) == []
     assert _untouched(conn, busy)
     assert _campaign(conn, camp["id"])["status"] == "RUNNING"
@@ -807,17 +807,28 @@ def _priced(conn, n_leads, cents_per_dial):
     return agent, camp, leads
 
 
-def test_round_over_the_wallet_is_refused_with_the_dials_that_fit(conn, bolna_stub):
+def test_round_over_the_wallet_goes_in_chunks(conn, bolna_stub):
     from ..services.budget import BudgetError
     agent, camp, leads = _priced(conn, 10, 2.0)
+    noon = datetime.now(IST).replace(hour=12, minute=0, second=0, microsecond=0).astimezone(timezone.utc)  # in window
     bolna_stub.wallet = 11.0  # cents: 5 dials at 2 cents
-    with pytest.raises(BudgetError) as e:
-        create_round(conn, camp, leads, "FIRST", None, now=NOW)
-    assert e.value.status == 409 and "about 5 dials fit" in e.value.message and "$0.20" in e.value.message
-    assert _calls(bolna_stub, "create_batch") == [] and _batches(conn, camp) == []
-    assert {_lead(conn, lead["id"])["status"] for lead in leads} == {"PENDING"}
-    bolna_stub.wallet = 25.0  # 12 dials fit: it goes
-    assert create_round(conn, camp, leads, "FIRST", None, now=NOW)["leads"] == 10
+    r = create_round(conn, camp, leads, "FIRST", None, now=noon)
+    assert (r["leads"], r["deferred"]) == (5, 5)
+    statuses = [_lead(conn, lead["id"])["status"] for lead in leads]
+    assert statuses == ["QUEUED"] * 5 + ["PENDING"] * 5  # the rest wait, untouched
+    camp = _campaign(conn, camp["id"])
+    assert redial.maybe_next_chunk(conn, camp, noon) is None  # the first chunk may still dial
+    with conn.cursor() as cur:
+        cur.execute("UPDATE batch SET status = 'completed' WHERE campaign_id = %s", (camp["id"],))
+    conn.commit()
+    bolna_stub.wallet = 0.5  # not one dial: the next chunk waits (no error for the sync)
+    assert redial.maybe_next_chunk(conn, camp, noon) is None
+    with pytest.raises(BudgetError, match="does not cover one dial"):
+        create_round(conn, camp, leads[5:], "FIRST", None, now=noon)
+    bolna_stub.wallet = 1000.0  # topped up: the sync sends the rest
+    r = redial.maybe_next_chunk(conn, camp, noon)
+    assert (r["leads"], r["deferred"]) == (5, 0)
+    assert {_lead(conn, lead["id"])["status"] for lead in leads} == {"QUEUED"}
 
 
 def test_balance_low_blocks_rounds_until_a_top_up(conn, bolna_stub):

@@ -74,7 +74,7 @@ def create_app() -> Flask:
 
     @app.errorhandler(ApiError)
     def _api_error(e: ApiError):
-        return jsonify({"error": e.message}), e.status
+        return jsonify({**e.data, "error": e.message}), e.status
 
     @app.errorhandler(BolnaError)
     def _bolna_error(e: BolnaError):

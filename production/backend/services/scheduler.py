@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from datetime import datetime, timedelta, timezone
 
-from . import redial
+from . import budget, redial
 from .ist import minutes_left_in_window, next_window_start, validate_window
 
 # Seconds of line time one dialled contact costs on average (ring-out ~30 s, connected ~110 s, ~35% connect).
@@ -145,6 +145,11 @@ def dispatch_due_runs(conn, now: datetime | None = None, errors: list | None = N
             pending = cur.fetchall()
         try:
             result = redial.create_round(conn, campaign, pending, "FIRST", None, now=now)
+        except budget.BudgetError as e:  # nothing claimed: the run waits, retried every tick until there is budget
+            conn.rollback()
+            _set_run(conn, r["id"], "PLANNED", note=f"waiting for Bolna budget: {e.message}")
+            conn.commit()
+            continue
         except Exception as e:
             conn.rollback()
             # A batch may still dial: the run effectively started, so it must not be retried.

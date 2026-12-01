@@ -485,7 +485,7 @@ def pause_for_balance_low(conn, e: dict, now: datetime, report: dict | None) -> 
     campaign would only burn its leads on more refusals: pause them all, as the Pause button does (halt_campaign),
     and store budget.BALANCE_LOW so no new round starts before a top-up.
     Commits per campaign. Returns the names paused; each is recorded in `report` (the sync's errors, so it shows)."""
-    # block every new round (redial.create_round -> budget.require) until the wallet is above what it is now
+    # block every new round (redial.create_round -> budget.allowed_dials) until the wallet is above what it is now
     if get_setting(conn, budget.BALANCE_LOW) is None:
         try:
             set_setting(conn, budget.BALANCE_LOW, {"at": _iso(now), "wallet": budget.wallet_cents()})
@@ -854,7 +854,8 @@ def _rollup_campaign(conn, campaign_id: str, report: dict, now: datetime, agent_
         campaign = cur.fetchone()
     conn.commit()
     _stop_at_window_end(conn, campaign, now, report)  # after close_stale_queued: see its docstring
-    round_ = redial.maybe_auto_redial(conn, campaign, now)
+    chunk = redial.maybe_next_chunk(conn, campaign, now)  # the rest of a batch that went out in budget chunks
+    round_ = None if chunk and chunk["batch_ids"] else redial.maybe_auto_redial(conn, campaign, now)
     if round_ and round_["batch_ids"]:
         report["redial_rounds"] += 1
     _complete_if_finished(conn, campaign, report, now)

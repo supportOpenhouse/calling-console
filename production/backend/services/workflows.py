@@ -78,7 +78,7 @@ def map_variables(row: dict, variables: list[str], variable_map: dict) -> dict:
 
 
 def run_workflow(conn, wf: dict, *, requested_start=None, user_id=None, explicit_leads=None, name_suffix=None,
-                 ignore_cooling=False, immediate=False, now=None) -> dict | None:
+                 ignore_cooling=False, immediate=False, now=None, chunked=True) -> dict | None:
     """Create a campaign from a workflow and start it. Returns None when nobody is left to call.
 
     `explicit_leads` (dataset rows) replace the segment query (new leads, follow-up steps). A phone already in a
@@ -121,9 +121,10 @@ def run_workflow(conn, wf: dict, *, requested_start=None, user_id=None, explicit
         picked = [p for p in picked if p["phone"] not in live]
     if not picked:
         return None
-    # The wallet, before anything is created: a refused run (BudgetError, 409, naming the dials that fit) leaves no
-    # campaign holding these leads. create_round checks again when the batches go out.
-    budget.require(conn, wf["agent_id"], len(picked), now)
+    # The wallet, before anything is created: refused (balance-low block, or not one dial fits) leaves no campaign
+    # holding these leads. Over budget is fine: create_round sends the chunk the wallet covers, the sync the rest.
+    # A run the user starts (chunked=False until they confirm) is stopped when it needs more than one chunk.
+    budget.confirm_chunks(conn, wf["agent_id"], len(picked), chunked, now)
 
     suffix = now.astimezone(IST).strftime("%d %b %H:%M") if name_suffix is None else name_suffix
     variable_map = wf["variable_map"] or {}
@@ -183,7 +184,7 @@ def run_workflow(conn, wf: dict, *, requested_start=None, user_id=None, explicit
         with conn.cursor() as cur:
             cur.execute("UPDATE campaign SET status = 'COMPLETED', completed_at = %s "
                         "WHERE id = %s AND status = 'DRAFT'", (now, campaign["id"]))
-    return {**out, "run_id": None, "planned_start": result["scheduled_at"]}
+    return {**out, "run_id": None, "planned_start": result["scheduled_at"], "deferred": result["deferred"]}
 
 
 # ---------------------------------------------------------------- triggers (sync job and ingest)

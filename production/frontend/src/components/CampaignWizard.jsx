@@ -5,6 +5,7 @@ import { toast } from '../utils/toast.js';
 import { uploadSizeError } from '../utils/format.js';
 import { Card, Why } from './ui.jsx';
 import RedialPolicyFields from './RedialPolicyFields.jsx';
+import { startInChunks } from '../utils/chunks.js';
 
 const START_MODES = [
   ['now', 'Queue now', 'Takes the next free slot on the department calendar.'],
@@ -88,12 +89,15 @@ export default function CampaignWizard({ dept, data }) {
       use_case_id: useCaseId || null, purpose: purpose || null,
       ...(startMode === 'schedule' ? { scheduled_at: new Date(scheduledAt).toISOString() } : {}),
     };
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('payload', JSON.stringify(payload));
+    const send = (x) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('payload', JSON.stringify({ ...payload, ...x }));
+      return upload(`/api/departments/${dept}/campaigns`, fd);
+    };
     setBusy(true);
     try {
-      const r = await upload(`/api/departments/${dept}/campaigns`, fd);
+      const r = await startInChunks(send);
       toast(`Imported ${r.created} lead(s) · ${r.invalid} invalid · ${r.duplicates} duplicate(s)`, 'success');
       nav(`/campaigns/${r.id}`);
     } catch (err) {

@@ -330,14 +330,17 @@ def run_now(id):
     body = request.get_json(silent=True) or {}
     start = body.get("requested_start")
     start = parse_iso(start, "requested_start") if start is not None else None
-    ignore_cooling = body.get("ignore_cooling", False)
+    ignore_cooling, chunked = body.get("ignore_cooling", False), body.get("chunked", False)
     if not isinstance(ignore_cooling, bool):
         raise bad_request("ignore_cooling must be true or false")
+    if not isinstance(chunked, bool):
+        raise bad_request("chunked must be true or false")
     conn = get_conn()
     try:
         wf = rbac.load_scoped(conn, "workflow", id, g.user, "manage")
         try:
-            res = run_workflow(conn, wf, requested_start=start, user_id=g.user["id"], ignore_cooling=ignore_cooling)
+            res = run_workflow(conn, wf, requested_start=start, user_id=g.user["id"], ignore_cooling=ignore_cooling,
+                               chunked=chunked)
         except ValueError as e:
             conn.rollback()
             raise bad_request(str(e))
