@@ -38,3 +38,29 @@ def send_template(phone_e164: str, template: str, body_values: list[str], langua
     if not 200 <= res.status_code < 300:
         raise RuntimeError(f"Interakt {res.status_code}: {res.text[:200]}")
     return res.text
+
+
+# "WhatsApp by CP city" rule action: dataset_lead.city of the CP -> a static Interakt template (no body values; the
+# header is set inside the template). ponytail: hard-coded for the CP sale campaign; a templates page when more come.
+CP_CITY_TEMPLATES = {
+    "Gurgaon": "partnerpowersale_gurgaon",
+    "Noida": "partner_power_sale__noida",
+    "Ghaziabad": "partnerpowersale_gzb",
+}
+
+
+def claim_send(conn, phone: str, template: str, call_id: str) -> bool:
+    """Reserve the one send of `template` to `phone` (whatsapp_sent). False = already sent. Commits."""
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO whatsapp_sent (phone, template, call_id) VALUES (%s, %s, %s) "
+                    "ON CONFLICT DO NOTHING RETURNING 1", (phone, template, call_id))
+        claimed = cur.fetchone() is not None
+    conn.commit()
+    return claimed
+
+
+def release_send(conn, phone: str, template: str) -> None:
+    """Undo claim_send after Interakt refused the message, so a later call can send it. Commits."""
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM whatsapp_sent WHERE phone = %s AND template = %s", (phone, template))
+    conn.commit()

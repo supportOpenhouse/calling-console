@@ -1,5 +1,5 @@
 EXPECTED = {"user", "agent", "phone_number", "campaign", "lead", "batch", "call", "setting", "audit_log", "department",
-            "use_case", "dataset", "dataset_lead", "workflow", "scheduled_run", "handoff", "dnc_phone"}
+            "use_case", "dataset", "dataset_lead", "workflow", "scheduled_run", "handoff", "dnc_phone", "whatsapp_sent"}
 
 
 def test_tables(conn):

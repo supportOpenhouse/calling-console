@@ -304,3 +304,10 @@ def test_run_over_budget_stops_until_the_user_confirms_chunks(client, conn, boln
     assert client.get(f"/api/workflows/{wid}", headers=h).get_json()["runs"] == []  # stopped: nothing created
     r = client.post(f"/api/workflows/{wid}/run", headers=h, json={"chunked": True})  # the user's yes
     assert r.status_code == 200 and r.get_json()["leads"] == 3
+
+
+def test_cp_city_action_accepted(client, conn):
+    u, h = _hdr(conn)
+    uc, agent, ds = _setup(conn)
+    rules = [{"when": {"tags": ["qualified"]}, "actions": [{"type": "whatsapp_cp_city"}]}]
+    assert _create(client, h, uc, agent, ds, rules=rules).status_code == 201

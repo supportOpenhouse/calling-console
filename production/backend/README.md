@@ -123,6 +123,8 @@ Dataset (`leads` optional, same handling as the leads webhook, including "new le
   time. The thread pulls every agent's last 15 minutes of Bolna executions every 10 s (`run_quick`) and runs the full
   sync every 5 minutes; the frontend polls `GET /api/sync/pulse?dept=` every 10 s for new calls and a stale pull.
 - Migrations are run by hand, not on deploy: `DATABASE_URL=<neon> $PY -m backend.scripts.migrate`.
+  Run them BEFORE deploying code that uses a new table: result rules are stamped done before a WhatsApp send, so
+  a missing table (e.g. 004 `whatsapp_sent`) loses those sends for good.
 - Owners (ADMIN) come from the database, not the environment: a first Google sign-in becomes VIEWER. Make the first
   owner in Neon (before or after their first sign-in), then owners promote others from the Team page:
   `INSERT INTO "user" (email, name, role, vertical) VALUES ('<email>', '<name>', 'ADMIN', 'BOTH')

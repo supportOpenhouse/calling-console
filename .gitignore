@@ -9,3 +9,4 @@ node_modules/
 *.log
 .pytest_cache/
 /docs/diagrams
+/graphify-out

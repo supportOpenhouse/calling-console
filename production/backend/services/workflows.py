@@ -365,7 +365,7 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
     A tag in classify.DNC_TAGS always puts the phone on the DNC list (source 'call_tag'), whatever the campaign's use
     case or workflow; the taxonomy's dnc tags ('use_case_tag') and `dnc` rule actions ('rule') add to that.
 
-    Returns what was done ("dnc", "stop", "redial", "whatsapp:<template>"), plus "<action>:error:<msg>"
+    Returns what was done ("dnc", "stop", "redial", "whatsapp:<template>", "whatsapp_cp_city:<template>"), plus "<action>:error:<msg>"
     for each action that could not run, "dnc:queued_in:<campaign name> (<campaign id>)" for each live batch that
     still holds a phone this call put on the DNC list, "stop/redial:skipped:queued" for a lead in a live batch and
     "stop/redial:skipped:stale" when `stale` (the call is older than the lead's last call; the sync passes it: DNC
@@ -422,6 +422,7 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
 
     # the workflow's own rules, on top
     templates: list[str] = []
+    cp_city = False
     for rule in (wf["rules"] if wf else None) or []:
         if not rule_matches(rule, call):
             continue
@@ -432,6 +433,8 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
                     if not action.get("template"):
                         raise ValueError("whatsapp needs a template")
                     templates.append(action["template"])  # sent after the commit
+                elif kind == "whatsapp_cp_city":
+                    cp_city = True  # sent after the commit, once
                 elif kind == "dnc":
                     block("rule", f"result rule of workflow {wf['name']}")
                 elif kind == "stop":
@@ -458,4 +461,39 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
             done.append(f"whatsapp:{template}")
         except Exception as e:
             done.append(f"whatsapp:error:{str(e)[:80]}")
+    if cp_city:
+        # After the rules commit nothing can be retried, so a DB error is reported here (with everything done so
+        # far, e.g. dnc:queued_in) instead of escaping and losing the list.
+        try:
+            done.append(_send_cp_city(conn, call, lead))
+        except psycopg2.Error as e:
+            conn.rollback()
+            done.append(f"whatsapp_cp_city:error:db:{str(e).strip()[:80]}")
     return done
+
+
+def _send_cp_city(conn, call: dict, lead: dict | None) -> str:
+    """The CP's city template (whatsapp.CP_CITY_TEMPLATES), at most once per phone and template."""
+    city = ""
+    if lead and lead.get("dataset_lead_id"):
+        with conn.cursor() as cur:
+            cur.execute("SELECT city FROM dataset_lead WHERE id = %s", (lead["dataset_lead_id"],))
+            row = cur.fetchone()
+        city = (row or {}).get("city") or ""
+    template = whatsapp.CP_CITY_TEMPLATES.get(city)
+    if not template:
+        return f"whatsapp_cp_city:error:no template for city '{city}'"
+    if not whatsapp.claim_send(conn, call["phone"], template, call["id"]):
+        return f"whatsapp_cp_city:skipped:already_sent:{template}"
+    try:
+        whatsapp.send_template(call["phone"], template, [], "en")
+    except Exception as e:
+        msg = f"whatsapp_cp_city:error:{str(e)[:80]}"
+        try:
+            whatsapp.release_send(conn, call["phone"], template)
+        except psycopg2.Error as rel:
+            conn.rollback()
+            return (f"{msg}; claim {call['phone']}/{template} left in whatsapp_sent "
+                    f"(release failed: {str(rel).strip()[:80]})")
+        return msg
+    return f"whatsapp_cp_city:{template}"

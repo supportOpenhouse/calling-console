@@ -9,6 +9,7 @@ import RedialPolicyFields from './RedialPolicyFields.jsx';
 const OUTCOMES = ['CONNECTED', 'NOT_PICKED', 'CARRIER_BLOCKED', 'VOICEMAIL', 'FAILED'];
 const ACTIONS = [
   ['whatsapp', 'Send WhatsApp template'],
+  ['whatsapp_cp_city', 'WhatsApp by CP city'],
   ['redial', 'Redial later'],
   ['dnc', 'Do-not-call everywhere'],
   ['stop', 'Stop trying'],
