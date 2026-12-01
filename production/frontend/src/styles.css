@@ -707,9 +707,19 @@ a.bar-row:hover { opacity: .8; }
 .budget-warn { background: var(--amber-bg); color: var(--amber-fg); border-color: var(--amber); }
 .toolbar.strip .strip-select { width: auto; flex: 0 0 auto; height: 34px; border-radius: var(--r-pill); padding: 0 32px 0 14px; }
 
-/* Calls' tag cards: DI's Rejected-page reason boxes (.reason-counts) -- one line, every box the same share of the
-   width, a long label cut with "…" (full text on hover). Numbers keep the tag-family colours (DI's are all red). */
-.tag-counts .stage-pills { flex-wrap: nowrap; }
-.tag-counts .count-pill { flex: 1 1 0; min-width: 0; padding: 8px 10px; }
+/* Calls' tag cards: DI's Rejected-page reason boxes (.reason-counts) sizing, in a 7-column grid (equal boxes, more
+   rows as needed); a long label cut with "…" (full text on hover). Numbers keep the tag-family colours. */
+.tag-counts .stage-pills { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }  /* 7 a row (user) */
+.tag-counts .count-pill { min-width: 0; padding: 8px 10px; }
+@media (max-width: 860px) { .tag-counts .stage-pills { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .tag-counts .count-pill .num { font-size: 17px; }
 .tag-counts .count-pill .lbl { font-size: 9.5px; width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Loading skeleton (Calls' tag cards while a filter or page loads) */
+.skel { border-radius: 4px; background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%); background-size: 200% 100%; animation: skel 1.2s ease-in-out infinite; }
+@keyframes skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+.count-pill-skel { cursor: default; gap: 6px; }
+.count-pill-skel:hover { border-color: var(--border); }
+.skel-num { width: 60%; height: 17px; }
+.skel-lbl { width: 80%; height: 9px; }
