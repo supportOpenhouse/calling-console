@@ -42,6 +42,10 @@ function CallsFor({ dept }) {
   const filterQs = () => new URLSearchParams(FILTER_KEYS.filter((k) => f[k]).map((k) => [k, f[k]]));
   const q = useFetch(`/api/departments/${dept}/calls?${new URLSearchParams([...filterQs(), ['page', page]])}`);
   const facets = useFetch(`/api/departments/${dept}/calls/facets`).data;
+  // outcome cards are a multi-select: ?outcome=A,B (ALL clears)
+  const picked = f.outcome ? f.outcome.split(',') : [];
+  const toggleOutcome = (o) => uf.onApply({ ...uf.values,
+    outcome: (picked.includes(o) ? picked.filter((x) => x !== o) : [...picked, o]).join(',') });
 
   async function exportCsv() {
     setBusy(true);
@@ -74,12 +78,12 @@ function CallsFor({ dept }) {
         total={total} page={page} per={PER} onPage={uf.onPage} onReload={q.reload} loading={q.loading}>
         <div className="stage-counts">
           <div className="stage-pills">
-            <button type="button" className={f.outcome ? 'count-pill' : 'count-pill count-pill-active'} onClick={() => uf.onApply({ ...uf.values, outcome: '' })}>
+            <button type="button" className={picked.length ? 'count-pill' : 'count-pill count-pill-active'} onClick={() => uf.onApply({ ...uf.values, outcome: '' })}>
               <div className="num">{Object.values(q.data?.outcomes ?? {}).reduce((a, n) => a + n, 0).toLocaleString('en-IN')}</div><div className="lbl">ALL</div>
             </button>
             {OUTCOME_CARDS.map(([o, color]) => (
-              <button key={o} type="button" className={f.outcome === o ? 'count-pill count-pill-active' : 'count-pill'}
-                onClick={() => uf.onApply({ ...uf.values, outcome: f.outcome === o ? '' : o })}>
+              <button key={o} type="button" className={picked.includes(o) ? 'count-pill count-pill-active' : 'count-pill'}
+                aria-pressed={picked.includes(o)} onClick={() => toggleOutcome(o)}>
                 <div className="num" style={{ color }}>{(q.data?.outcomes?.[o] ?? 0).toLocaleString('en-IN')}</div>
                 <div className="lbl">{OUTCOME_LABEL[o].toUpperCase()}</div>
               </button>

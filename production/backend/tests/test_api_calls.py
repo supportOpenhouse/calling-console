@@ -50,6 +50,9 @@ def test_calls_list_scoped_to_dept(client, conn):
     assert client.get("/api/departments/supply/calls?q=0001", headers=h).get_json()["total"] == 1
     assert client.get("/api/departments/supply/calls?outcome=UNKNOWN", headers=h).get_json()["total"] == 0
     assert client.get("/api/departments/supply/calls?outcome=BAD", headers=h).status_code == 400
+    r = client.get("/api/departments/supply/calls?outcome=CONNECTED,UNKNOWN", headers=h).get_json()
+    assert r["total"] == 2, r
+    assert client.get("/api/departments/supply/calls?outcome=CONNECTED,BAD", headers=h).status_code == 400
     assert client.get("/api/departments/supply/calls?from=2026-11-11", headers=h).get_json()["total"] == 0
     assert client.get("/api/departments/supply/calls?from=2026-11-10&to=2026-11-10", headers=h).get_json()["total"] == 2
     assert client.get("/api/departments/supply/calls?source=previous", headers=h).get_json()["total"] == 1

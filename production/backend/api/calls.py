@@ -64,11 +64,12 @@ def _filters(dept: str, skip: tuple[str, ...] = ()) -> tuple[str, list]:
         if a.get(arg):
             where.append(f"{col} = %s")
             params.append(a[arg])
-    if a.get("outcome") and "outcome" not in skip:
-        if a["outcome"] not in _OUTCOMES:
-            raise bad_request("outcome must be one of " + ", ".join(_OUTCOMES))
-        where.append("c.outcome = %s")
-        params.append(a["outcome"])
+    if a.get("outcome") and "outcome" not in skip:  # one outcome or a comma list (the Calls cards multi-select)
+        picked = a["outcome"].split(",")
+        if any(x not in _OUTCOMES for x in picked):
+            raise bad_request("outcome must be one or more (comma-separated) of " + ", ".join(_OUTCOMES))
+        where.append("c.outcome::text = ANY(%s)")
+        params.append(picked)
     if a.get("from"):
         where.append("c.started_at >= %s")
         params.append(_ist_day("from"))
