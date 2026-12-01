@@ -6,6 +6,7 @@ from flask import Blueprint, g, jsonify, request
 from ..db import get_conn
 from ..services import rbac
 from ..services.audit import audit
+from ..services.di_push import SELL_TAGS
 from ..services.errors import bad_request, not_found
 from ..services.ist import validate_window
 from ..services.scheduler import dept_config, replan_department
@@ -114,8 +115,9 @@ def dashboard(slug):
                 "count(*) FILTER (WHERE c.outcome='VOICEMAIL') AS voicemail, "
                 "count(*) FILTER (WHERE c.outcome IN ('FAILED','BALANCE_LOW')) AS failed, "
                 "coalesce(sum(c.duration_sec),0)/60 AS minutes, coalesce(sum(c.cost),0) AS cost, "
-                "count(DISTINCT c.phone) AS unique_phones, count(*) FILTER (WHERE c.campaign_id IS NULL) AS previous "
-                + calls_from, calls_p)
+                "count(DISTINCT c.phone) AS unique_phones, count(*) FILTER (WHERE c.campaign_id IS NULL) AS previous, "
+                "count(*) FILTER (WHERE c.pushed_to_di_at IS NOT NULL AND lower(coalesce(c.tag,'')) = ANY(%s)) "
+                "AS sent_to_di " + calls_from, [list(SELL_TAGS)] + calls_p)
             stats = cur.fetchone()
 
             funnel = []
@@ -134,13 +136,8 @@ def dashboard(slug):
                     f"SELECT count(*) AS n FROM lead l JOIN campaign ca ON ca.id = l.campaign_id "
                     f"WHERE ca.use_case_id = %s AND ca.created_at >= {since}", [u_c["id"], days])
                 leads = cur.fetchone()["n"]
-                cur.execute(
-                    f"SELECT count(*) AS n, count(*) FILTER (WHERE status='OPEN') AS open FROM handoff "
-                    f"WHERE use_case_id = %s AND created_at >= {since}", [u_c["id"], days])
-                h = cur.fetchone()
                 funnel.append({"use_case_id": u_c["id"], "name": u_c["name"], "color": u_c["color"], "leads": leads,
-                               "dialed": c["dialed"], "connected": c["connected"], "good": c["good"], "soft": c["soft"],
-                               "handoffs": h["n"], "open": h["open"]})
+                               "dialed": c["dialed"], "connected": c["connected"], "good": c["good"], "soft": c["soft"]})
 
             cur.execute(
                 "SELECT coalesce(c.tag,'untagged') AS tag, count(*) AS n " + calls_from
@@ -162,15 +159,6 @@ def dashboard(slug):
                 "WHERE r.department = %s AND r.status IN ('PLANNED','RUNNING')" + rf
                 + " ORDER BY r.planned_start LIMIT 8", [dept] + rp)
             up_next = cur.fetchall()
-
-            hf, hp = (" AND h.use_case_id = ANY(%s)", [restriction]) if restriction is not None else ("", [])
-            if uc_id:
-                hf, hp = " AND h.use_case_id = %s", [uc_id]
-            cur.execute(
-                "SELECT h.*, uc.name AS use_case_name FROM handoff h LEFT JOIN use_case uc ON uc.id = h.use_case_id "
-                "WHERE h.department = %s AND h.status = 'OPEN'" + hf + " ORDER BY h.created_at DESC LIMIT 8",
-                [dept] + hp)
-            open_handoffs = cur.fetchall()
         last_sync = get_setting(conn, "lastSyncReport")
     finally:
         conn.close()
@@ -178,4 +166,4 @@ def dashboard(slug):
                 {"key": "CARRIER_BLOCKED", "n": stats["blocked"]}, {"key": "VOICEMAIL", "n": stats["voicemail"]},
                 {"key": "FAILED", "n": stats["failed"]}]
     return jsonify({"days": days, "stats": stats, "funnel": funnel, "outcomes": outcomes, "tags": tags,
-                    "agents": agents, "up_next": up_next, "open_handoffs": open_handoffs, "last_sync": last_sync})
+                    "agents": agents, "up_next": up_next, "last_sync": last_sync})

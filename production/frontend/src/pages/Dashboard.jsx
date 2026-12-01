@@ -2,7 +2,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { OUTCOME_LABEL, fmtIST, pct, userDepts } from '../utils/format.js';
-import { PageHead, PageState, Card, Stat, Bars, Table, TagBadge, Empty } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Stat, Bars, Table } from '../components/ui.jsx';
 
 const RANGES = [[1, 'Today'], [7, '7d'], [30, '30d']];
 const inr = (n) => Number(n).toLocaleString('en-IN');
@@ -52,10 +52,9 @@ function DashboardFor({ dept }) {
   if (!rangeOk) return <>{head}<PageState error="Unknown range" /></>;
   if (!data) return <>{head}<PageState loading={loading} error={error} onRetry={reload} /></>;
 
-  const { stats: s, funnel, outcomes, tags, agents, up_next: upNext, open_handoffs: handoffs } = data;
+  const { stats: s, funnel, outcomes, tags, agents, up_next: upNext } = data;
   const dialed = Number(s.dialed), connected = Number(s.connected);
   const good = funnel.reduce((a, r) => a + r.good, 0);
-  const openH = funnel.reduce((a, r) => a + r.open, 0);
   const cost = Number(s.cost);
   const from = istDate(days);
   const callsLink = (k, v) => `${base}/calls?${new URLSearchParams({ [k]: v, from })}`;
@@ -69,7 +68,7 @@ function DashboardFor({ dept }) {
           tone={dialed && connected / dialed >= 0.5 ? 'green' : 'amber'} />
         <Stat label="Good tags" value={good} hint={`${pct(good, connected)} of connected`} tone="green" />
         <Stat label="Carrier blocked" value={s.blocked} hint={pct(Number(s.blocked), dialed)} tone="red" />
-        <Stat label="Open hand-offs" value={openH} hint="waiting for an RM" tone="brand" />
+        {dept === 'supply' && <Stat label="Sent to DI" value={inr(Number(s.sent_to_di))} hint="seller calls → Direct Inventory" tone="brand" />}
         <Stat label="Spend" value={`₹${inr(Math.round(cost))}`}
           hint={`${Math.round(Number(s.minutes))} talk-min · ₹${(cost / Math.max(1, good)).toFixed(0)} per good lead`} />
       </div>
@@ -88,8 +87,6 @@ function DashboardFor({ dept }) {
               { key: 'good', label: 'Good', align: 'right', render: (r) => <span className="val-green">{r.good}</span> },
               { key: 'soft', label: 'Soft', align: 'right', render: (r) => <span className="val-amber">{r.soft}</span> },
               { key: 'conv', label: 'Conv.', align: 'right', render: (r) => pct(r.good, r.connected) },
-              { key: 'handoffs', label: 'Handed off', align: 'right' },
-              { key: 'open', label: 'Open', align: 'right', render: (r) => <span className="val-orange">{r.open}</span> },
             ]} />
           ) : <div className="muted">No use cases yet — define them under Use cases.</div>}
         </Card>
@@ -114,7 +111,7 @@ function DashboardFor({ dept }) {
         </Card>
       </div>
 
-      <div className="mt grid-2">
+      <div className="mt">
         <Card title="Up next on the calendar" action={<Link className="link-sm" to={`${base}/schedule`}>schedule →</Link>}>
           {upNext.length ? (
             <Table rows={upNext} cols={[
@@ -126,18 +123,6 @@ function DashboardFor({ dept }) {
               { key: 'when', label: 'When', align: 'right', render: (r) => (r.status === 'RUNNING' ? <span className="badge badge-green">running</span> : fmtIST(r.planned_start)) },
             ]} />
           ) : <div className="muted">Nothing planned.</div>}
-        </Card>
-        <Card title="Open hand-offs" action={<Link className="link-sm" to={`${base}/handoffs`}>all →</Link>}>
-          {handoffs.length ? (
-            <Table rows={handoffs} cols={[
-              { key: 'name', label: 'Lead', render: (h) => (
-                <>
-                  {h.name || h.phone}
-                  <div className="muted">{h.details?.society_name || h.details?.society_and_location || h.use_case_name || ''} · {fmtIST(h.created_at)}</div>
-                </>) },
-              { key: 'tag', label: 'Tag', align: 'right', render: (h) => <TagBadge tag={h.tag} /> },
-            ]} />
-          ) : <Empty>No open hand-offs.</Empty>}
         </Card>
       </div>
 

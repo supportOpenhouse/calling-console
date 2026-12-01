@@ -168,35 +168,6 @@ def test_call_dnc_names_the_live_batch_still_holding_the_phone(client, conn):
     assert r.get_json() == {"queued_in": [{"campaign_id": sc["id"], "campaign_name": sc["name"], "scheduled_at": None}]}
 
 
-def test_handoffs_list_and_patch(client, conn):
-    sa, sc, da, dc = _setup(conn)
-    uc = make_use_case(conn)
-    c = make_call(conn, phone="+919810000001", started_at=T, campaign=sc)
-    ho = _insert(conn, "handoff", department="SUPPLY", use_case_id=uc["id"], campaign_id=sc["id"], call_id=c["id"],
-                 phone="+919810000001")
-    other = _insert(conn, "handoff", department="DEMAND", phone="+919810000002")
-    u, h = _hdr(conn)
-    peer = make_user(conn, vertical="SUPPLY")
-    outsider = make_user(conn, vertical="DEMAND")
-    gone = make_user(conn, vertical="SUPPLY", active=False)
-    conn.commit()
-    items = client.get("/api/departments/supply/handoffs", headers=h).get_json()["items"]
-    assert [(i["id"], i["call_id"], i["use_case_name"]) for i in items] == [(ho["id"], c["id"], uc["name"])]
-    assert client.get("/api/departments/supply/handoffs?status=NOPE", headers=h).status_code == 400
-    assert client.get("/api/departments/supply/handoffs?status=CLOSED_WON", headers=h).get_json()["items"] == []
-    url = f"/api/handoffs/{ho['id']}"
-    assert client.patch(url, headers=h, json={"status": "WHATEVER"}).status_code == 400
-    for bad in (outsider, gone):
-        assert client.patch(url, headers=h, json={"assigned_to_id": bad["id"]}).status_code == 400
-    assert client.patch(url, headers=h, json={"assigned_to_id": "nope"}).status_code == 400
-    r = client.patch(url, headers=h, json={"status": "CONTACTED", "assigned_to_id": peer["id"], "rm_notes": "called"})
-    assert r.status_code == 200
-    b = r.get_json()
-    assert (b["status"], b["assigned_to_id"], b["rm_notes"]) == ("CONTACTED", peer["id"], "called")
-    assert client.patch(url, headers=h, json={"assigned_to_id": None}).get_json()["assigned_to_id"] is None
-    assert client.patch(f"/api/handoffs/{other['id']}", headers=h, json={"status": "CONTACTED"}).status_code == 403
-
-
 def test_pulse_newest_call_of_the_department_and_stale_pull(client, conn, monkeypatch):
     from .. import config
     from ..services.settings_store import set_setting

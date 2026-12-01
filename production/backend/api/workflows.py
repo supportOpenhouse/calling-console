@@ -20,7 +20,7 @@ from .datasets import public_dataset
 bp = Blueprint("workflows", __name__, url_prefix="/api")
 
 _TRIGGERS = ("MANUAL", "SCHEDULE", "ON_NEW_LEAD", "AFTER_STEP")
-_ACTIONS = ("redial", "whatsapp", "handoff", "next_step", "dnc", "stop")
+_ACTIONS = ("redial", "whatsapp", "next_step", "dnc", "stop")
 _FIELDS = ("use_case_id", "name", "purpose", "agent_id", "dataset_id", "segment", "from_number", "variable_map",
            "trigger", "redial_policy", "rules", "parent_id", "step_order", "priority", "active")
 

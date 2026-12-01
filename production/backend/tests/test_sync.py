@@ -218,11 +218,10 @@ def test_upsert_links_by_batch_and_applies_rules(conn):
     assert (row["status"], row["attempts"], row["last_outcome"], row["final_tag"]) == ("DONE", 1, "CONNECTED",
                                                                                      "qualified")
     assert row["last_call_at"] == NOW - timedelta(minutes=30) and row["next_dial_at"] is None
-    assert one(conn, "SELECT count(*) AS n FROM handoff WHERE call_id = %s", c["id"])["n"] == 1
-    assert report["rules_applied"] == 1 and report["errors"] == []
+    assert report["errors"] == []  # rules ran (rules_applied_at) but did nothing: a good tag makes no hand-off
     # the next sync sees the execution again: updated, the attempt not counted twice, the rules not run again
     assert upsert_execution(conn, e, now=NOW, report=report) == "updated"
-    assert lead_row(conn, lead)["attempts"] == 1 and report["rules_applied"] == 1
+    assert lead_row(conn, lead)["attempts"] == 1 and call_row(conn, e)["rules_applied_at"] == NOW
 
 
 def test_upsert_links_a_call_without_batch_by_phone_and_keeps_the_link(conn):
@@ -539,7 +538,7 @@ def test_sync_executions_pages_the_lookback_range(conn, bolna_stub):
     report = new_report()
     assert sync_executions(conn, report, max_pages=6, now=NOW) == {agent["id"], idle["id"]}
     # Bolna's order inside a range is not created_at: every page of the range is read
-    assert [a for n, a in bolna_stub.calls if n == "list_agent_executions"] == [
+    assert sorted(a for n, a in bolna_stub.calls if n == "list_agent_executions") == [
         ("ba-1", 1, 50), ("ba-1", 2, 50), ("ba-idle", 1, 50)]
     assert ("ba-1", NOW - timedelta(minutes=105), NOW) in bolna_stub.ranges
     assert sync.LOOKBACK_OVERLAP == timedelta(minutes=45)

@@ -8,7 +8,6 @@ import RedialPolicyFields from './RedialPolicyFields.jsx';
 
 const OUTCOMES = ['CONNECTED', 'NOT_PICKED', 'CARRIER_BLOCKED', 'VOICEMAIL', 'FAILED'];
 const ACTIONS = [
-  ['handoff', 'Hand off to RM'],
   ['whatsapp', 'Send WhatsApp template'],
   ['redial', 'Redial later'],
   ['dnc', 'Do-not-call everywhere'],
@@ -346,7 +345,7 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], s
     ),
     rules: (
         <Card title="6 · What happens after each call">
-          <div className="page-hint" style={{ marginTop: 0, marginBottom: 12 }}>Good and soft tags from the use case already create a hand-off, and DNC tags block the number. These rules add to that.</div>
+          <div className="page-hint" style={{ marginTop: 0, marginBottom: 12 }}>Supply calls tagged want_to_sell or want_to_sell_later go to Direct Inventory on their own, and the use case's DNC tags block the number. These rules add to that.</div>
           {rules.map((r, i) => ruleBox(r, i))}
           <button type="button" className="btn-ghost" onClick={() => setRules([...rules, { when: { tags: [] }, actions: [] }])}>+ Add rule</button>
         </Card>
@@ -368,7 +367,7 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], s
       </div>
       {view === 'graph' && (
       <Card title="Flow">
-        <WorkflowGraph trigger={trigger} parentName={parentName} rules={rules} taxonomy={uc?.tag_taxonomy} steps={steps}
+        <WorkflowGraph trigger={trigger} parentName={parentName} rules={rules} taxonomy={uc?.tag_taxonomy} steps={steps} supply={dept === 'supply'}
           who={isStep ? { k: 'trigger', title: 'Who', lines: ["parent's leads"] }
             : { k: 'data', title: 'Who', lines: [ds?.name ?? '— pick a dataset —', segmentLine(segment)] }}
           call={{ title: `Call · ${agent?.name ?? '—'}`, lines: [uc?.name ?? '', fromNumber || 'no number', `${policy.max_attempts} attempts · ${policy.window_start}–${policy.window_end}`] }}

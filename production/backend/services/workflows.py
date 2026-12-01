@@ -18,7 +18,7 @@ import psycopg2
 from psycopg2.extras import Json, execute_values
 
 from . import whatsapp
-from .classify import DNC_TAGS, flatten_extracted, is_terminal_status
+from .classify import DNC_TAGS, is_terminal_status
 from .datasets import mark_dnc, queued_in, select_leads_for_run, touch_dataset_lead
 from .ist import IST, in_window, next_window_start, parse_hhmm
 from .lead_import import spoken_bhk
@@ -36,7 +36,6 @@ NEW_LEAD_OVERLAP = timedelta(minutes=10)
 AFTER_STEP_SCAN_LIMIT = 2000
 # Extraction can land after the call: an untagged connected call waits this long before its rules run.
 EXTRACTION_WAIT = timedelta(minutes=10)
-HANDOFF_DUE = timedelta(hours=24)
 
 
 # ---------------------------------------------------------------- runs
@@ -362,11 +361,11 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
     A tag in classify.DNC_TAGS always puts the phone on the DNC list (source 'call_tag'), whatever the campaign's use
     case or workflow; the taxonomy's dnc tags ('use_case_tag') and `dnc` rule actions ('rule') add to that.
 
-    Returns what was done ("handoff", "dnc", "stop", "redial", "whatsapp:<template>"), plus "<action>:error:<msg>"
+    Returns what was done ("dnc", "stop", "redial", "whatsapp:<template>"), plus "<action>:error:<msg>"
     for each action that could not run, "dnc:queued_in:<campaign name> (<campaign id>)" for each live batch that
     still holds a phone this call put on the DNC list, "stop/redial:skipped:queued" for a lead in a live batch and
-    "stop/redial:skipped:stale" when `stale` (the call is older than the lead's last call; the sync passes it: DNC,
-    hand-offs and WhatsApp still apply, the lead's status and next dial and the dataset row's last_* fields are left
+    "stop/redial:skipped:stale" when `stale` (the call is older than the lead's last call; the sync passes it: DNC
+    and WhatsApp still apply, the lead's status and next dial and the dataset row's last_* fields are left
     to the newer call; the dataset row still counts the attempt). Does nothing
     for a call that is unfinished, already has its rules applied, or is connected, untagged and under 10 minutes old
     (waiting for extraction).
@@ -394,7 +393,6 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
         if campaign.get("workflow_id"):
             cur.execute("SELECT * FROM workflow WHERE id = %s", (campaign["workflow_id"],))
             wf = cur.fetchone()
-    fields = flatten_extracted(call.get("extracted"))
     tag = (call.get("tag") or "").lower()
     done: list[str] = []
     held: list[dict] | None = None  # live batches still holding the phone, read before the first block marks the lead
@@ -410,12 +408,9 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
         touch_dataset_lead(conn, lead["dataset_lead_id"] if lead else None, call["phone"], call["outcome"],
                            call.get("tag"), call.get("started_at") or now, stale=stale)
 
-    # the use case's taxonomy: good/soft tags -> hand-off, dnc tags -> DNC everywhere
+    # the use case's dnc tags -> DNC everywhere (sellers reach Direct Inventory through di_push, not a rule)
     if use_case:
         tx = use_case["tag_taxonomy"]
-        if tag in {t.lower() for t in [*tx["good"], *tx["soft"]]}:
-            if create_handoff(conn, call, campaign, use_case, lead, fields, now=now):
-                done.append("handoff")
         if tag in {t.lower() for t in tx["dnc"]}:
             block("use_case_tag", f"tag {call['tag']}")
     if tag in DNC_TAGS and "dnc" not in done:  # with or without a use case
@@ -433,9 +428,6 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
                     if not action.get("template"):
                         raise ValueError("whatsapp needs a template")
                     templates.append(action["template"])  # sent after the commit
-                elif kind == "handoff":
-                    if create_handoff(conn, call, campaign, use_case, lead, fields, action, now=now):
-                        done.append("handoff")
                 elif kind == "dnc":
                     block("rule", f"result rule of workflow {wf['name']}")
                 elif kind == "stop":
@@ -463,21 +455,3 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
         except Exception as e:
             done.append(f"whatsapp:error:{str(e)[:80]}")
     return done
-
-
-def create_handoff(conn, call: dict, campaign: dict, use_case: dict | None, lead: dict | None, fields: dict,
-                   action: dict | None = None, *, now=None) -> bool:
-    """Hand the call to the use case's team (or the rule's `team`), due in 24 hours. One per phone per campaign:
-    returns False when it already exists (unique index handoff_phone_campaign_uq, migration 002)."""
-    now = now or datetime.now(timezone.utc)
-    details = {**((lead or {}).get("variables") or {}), **fields}
-    with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO handoff (department, use_case_id, campaign_id, call_id, phone, name, tag, summary, details, "
-            "team, due_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-            "ON CONFLICT (phone, campaign_id) WHERE campaign_id IS NOT NULL DO NOTHING RETURNING id",
-            (campaign["vertical"], campaign.get("use_case_id"), campaign["id"], call["id"], call["phone"],
-             (lead or {}).get("name") or details.get("owner_name") or None, call.get("tag"),
-             call.get("summary") or fields.get("owner_questions") or None, Json(details),
-             (action or {}).get("team") or (use_case["name"] if use_case else None), now + HANDOFF_DUE))
-        return cur.fetchone() is not None

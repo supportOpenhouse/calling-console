@@ -10,7 +10,7 @@ from ..services.datasets import mark_dnc
 from ..services.ist import IST
 from ..services.redial import DEFAULT_REDIAL_POLICY
 from ..services.workflows import (
-    apply_result_rules, create_handoff, fire_triggers, map_variables, rule_matches, run_workflow, schedule_due,
+    apply_result_rules, fire_triggers, map_variables, rule_matches, run_workflow, schedule_due,
 )
 from .factories import _insert, _uid, make_agent, make_call, make_campaign, make_dataset, make_lead, make_use_case
 
@@ -486,19 +486,12 @@ def _lead(conn, lead):
     return _one(conn, "select * from lead where id = %s", lead["id"])
 
 
-def test_rules_good_tag_creates_one_handoff(conn):
+def test_rules_good_tag_runs_once_and_makes_no_handoff(conn):
     call, camp, lead, uc, ds = _rules_setup(conn, tag="qualified", extracted={
         "Seller Details": {"configuration": {"objective": "3 BHK"}, "owner_questions": {"objective": "When is the visit?"}}})
 
-    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["handoff"]
-
-    [h] = _all(conn, "select * from handoff")
-    assert (h["department"], h["use_case_id"], h["campaign_id"], h["call_id"], h["phone"]) == (
-        "SUPPLY", uc["id"], camp["id"], call["id"], P(1))
-    assert (h["name"], h["tag"], h["team"], h["status"]) == ("Rajendra Kumar", "qualified", uc["name"], "OPEN")
-    assert h["summary"] == "When is the visit?" and h["due_at"] == NOW + timedelta(hours=24)
-    assert h["details"] == {"owner_name": "Rajendra", "society_name": "Gaur City", "configuration": "3 BHK",
-                            "owner_questions": "When is the visit?"}
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == []  # sellers reach DI through di_push
+    assert _one(conn, "select count(*) as n from handoff")["n"] == 0
     assert _call(conn, call)["rules_applied_at"] == NOW
     row = _dataset_row(conn, ds, P(1))  # the dataset mirror
     assert (row["last_tag"], row["last_outcome"], row["total_attempts"]) == ("qualified", "CONNECTED", 1)
@@ -507,10 +500,7 @@ def test_rules_good_tag_creates_one_handoff(conn):
     # the second pass -- even with the stale call row -- is stopped by rules_applied_at
     assert apply_result_rules(conn, call, camp, lead, now=NOW + timedelta(minutes=5)) == []
     assert apply_result_rules(conn, _call(conn, call), camp, lead, now=NOW + timedelta(minutes=5)) == []
-    assert _one(conn, "select count(*) as n from handoff")["n"] == 1
     assert _dataset_row(conn, ds, P(1))["total_attempts"] == 1
-    # one hand-off per phone per campaign
-    assert create_handoff(conn, call, camp, uc, lead, {}, now=NOW) is False
 
 
 def test_rules_dnc_tag_blocks_everywhere(conn):
@@ -569,7 +559,7 @@ def test_rules_redial_after(conn):
 
     res = apply_result_rules(conn, call, camp, lead, now=NOW)
 
-    assert res == ["handoff", "redial"]  # callback_requested is a soft tag, then the explicit rule
+    assert res == ["redial"]
     updated = _lead(conn, lead)
     assert updated["status"] == "NOT_CONNECTED" and updated["next_dial_at"] == NOW + timedelta(minutes=60)
 
@@ -627,20 +617,6 @@ def test_stale_call_leaves_the_lead_but_still_blocks(conn):
         newer, "CONNECTED", "qualified", 3)  # the newer call's fields stay; the attempt counts
 
 
-def test_handoff_unique_per_phone_and_campaign(conn):
-    import psycopg2
-
-    call, camp, lead, uc, ds = _rules_setup(conn, tag="qualified")
-    assert create_handoff(conn, call, camp, uc, lead, {}, now=NOW) is True
-    assert create_handoff(conn, call, camp, uc, lead, {}, now=NOW) is False
-    with pytest.raises(psycopg2.errors.UniqueViolation):  # the index holds for any writer, not just create_handoff
-        _insert(conn, "handoff", department="SUPPLY", campaign_id=camp["id"], phone=P(1))
-    conn.rollback()
-    for _ in range(2):  # hand-offs without a campaign are not limited
-        _insert(conn, "handoff", department="SUPPLY", phone=P(1))
-    assert _one(conn, "select count(*) as n from handoff where campaign_id is null")["n"] == 2
-
-
 def test_rules_wait_for_extraction(conn):
     call, camp, lead, uc, ds = _rules_setup(conn, tag=None, started_at=NOW - timedelta(minutes=5))
 
@@ -672,9 +648,8 @@ def test_rules_whatsapp_error_recorded(conn, monkeypatch):
     monkeypatch.setattr(whatsapp, "send_template", boom)
     res = apply_result_rules(conn, call, camp, lead, now=NOW)
 
-    assert res == ["handoff", "whatsapp:error:Interakt 500: upstream down"]
+    assert res == ["whatsapp:error:Interakt 500: upstream down"]
     assert _call(conn, call)["rules_applied_at"] == NOW
-    assert _one(conn, "select count(*) as n from handoff")["n"] == 1
 
 
 def test_rules_whatsapp_sent_after_db_writes(conn, monkeypatch):
@@ -687,18 +662,16 @@ def test_rules_whatsapp_sent_after_db_writes(conn, monkeypatch):
             with other.cursor() as cur:
                 cur.execute("select rules_applied_at from call where id = %s", (call["id"],))
                 applied = cur.fetchone()["rules_applied_at"]
-                cur.execute("select count(*) as n from handoff")
-                handoffs = cur.fetchone()["n"]
         finally:
             other.close()
-        sent.append((phone, template, body_values, applied, handoffs))
+        sent.append((phone, template, body_values, applied))
         return "{}"
 
     monkeypatch.setattr(whatsapp, "send_template", send)
     res = apply_result_rules(conn, call, camp, lead, now=NOW)
 
-    assert res == ["handoff", "whatsapp:seller_followup"]
-    assert sent == [(P(1), "seller_followup", ["Rajendra Kumar", "Gaur City"], NOW, 1)]
+    assert res == ["whatsapp:seller_followup"]
+    assert sent == [(P(1), "seller_followup", ["Rajendra Kumar", "Gaur City"], NOW)]
 
 
 # ---------------------------------------------------------------- whatsapp client

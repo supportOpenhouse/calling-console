@@ -1,4 +1,5 @@
-"""Push finished Supply calls to Direct_Inventory's /api/ai-calls/ingest (NORMALISED shape)."""
+"""Push finished Supply calls to Direct_Inventory's /api/ai-calls/ingest (NORMALISED shape). DI's own cron turns
+every call tagged one of SELL_TAGS into an inventory lead (its ai_call_push.AUTO_PUSH_TAGS): that is the hand-off."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,9 @@ from .classify import TERMINAL_STATUSES, flatten_extracted
 from .settings_store import get_setting, set_setting
 
 TIMEOUT = 30
+# The seller tags DI converts into leads on its own. Calls with one of these go to DI even when made outside the
+# console (no campaign: Bolna-direct batches of a Supply agent).
+SELL_TAGS = ("want_to_sell", "want_to_sell_later")
 EXTRACTION_WAIT = timedelta(minutes=10)
 MAX_FAILURES = 50
 # DI is down or not answering: every further call would wait out the timeout too, so the run stops.
@@ -90,7 +94,8 @@ def _clear_failure(conn, call_id: str) -> None:
 
 
 def push_calls_to_di(conn, report: dict, limit: int = 200, now: datetime | None = None) -> int:
-    """Push up to `limit` finished Supply calls, oldest first -- calls that failed recently (diPushFailures) last, so
+    """Push up to `limit` finished calls, oldest first: every call of a Supply campaign, and every call with a
+    SELL_TAGS tag by a Supply agent outside any campaign -- calls that failed recently (diPushFailures) last, so
     one DI keeps rejecting never starves the newer ones. A rejection is recorded per call; a timeout or connection
     error stops the run with one error, "di: unreachable — stopping this run"."""
     if not di_enabled():
@@ -99,17 +104,20 @@ def push_calls_to_di(conn, report: dict, limit: int = 200, now: datetime | None 
     failed = [f["call_id"] for f in get_setting(conn, "diPushFailures") or []]
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT c.*, to_jsonb(cm) AS _campaign, to_jsonb(l) AS _lead FROM call c "
-            "JOIN campaign cm ON cm.id = c.campaign_id LEFT JOIN lead l ON l.id = c.lead_id "
-            "WHERE cm.vertical = 'SUPPLY' AND c.pushed_to_di_at IS NULL "
+            "SELECT c.*, to_jsonb(cm) AS _campaign, to_jsonb(l) AS _lead, ag.name AS _agent_name FROM call c "
+            "LEFT JOIN campaign cm ON cm.id = c.campaign_id LEFT JOIN lead l ON l.id = c.lead_id "
+            "LEFT JOIN agent ag ON ag.id = c.agent_id "
+            "WHERE (cm.vertical = 'SUPPLY' OR (c.campaign_id IS NULL AND ag.vertical = 'SUPPLY' "
+            "AND lower(coalesce(c.tag, '')) = ANY(%s))) AND c.pushed_to_di_at IS NULL "
             "AND lower(c.status) = ANY(%s) "
             "AND NOT (c.outcome = 'CONNECTED' AND c.tag IS NULL AND COALESCE(c.started_at > %s, FALSE)) "
             "ORDER BY c.bolna_execution_id = ANY(%s::text[]), c.started_at LIMIT %s",
-            (sorted(TERMINAL_STATUSES), now - EXTRACTION_WAIT, failed, limit))
+            (list(SELL_TAGS), sorted(TERMINAL_STATUSES), now - EXTRACTION_WAIT, failed, limit))
         rows = cur.fetchall()
     pushed = 0
     for row in rows:
-        campaign, lead = row.pop("_campaign"), row.pop("_lead")
+        campaign, lead, agent_name = row.pop("_campaign"), row.pop("_lead"), row.pop("_agent_name")
+        campaign = campaign or {"name": agent_name}  # outside the console: DI's campaign column shows the agent
         cid = row["bolna_execution_id"]
         try:
             res = requests.post(config.DI_AI_CALLS_URL, json=build_di_payload(row, campaign, lead),

@@ -106,8 +106,6 @@ def test_end_to_end(client, conn, bolna_stub, monkeypatch):
     assert report["errors"] == [], report["errors"]
     assert report["calls_upserted"] == 2 and report["di_pushed"] == 2
     with conn.cursor() as cur:
-        cur.execute("SELECT phone, tag FROM handoff")
-        assert [(x["phone"], x["tag"]) for x in cur.fetchall()] == [(QUALIFIED, "qualified")]
         cur.execute("SELECT phone FROM dnc_phone")
         assert [x["phone"] for x in cur.fetchall()] == [ANGRY]
     assert len(sent) == 2 and {p["phone"] for _, p in sent} == {QUALIFIED, ANGRY}

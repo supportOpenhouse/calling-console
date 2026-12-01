@@ -93,21 +93,18 @@ def test_dashboard_use_case_restriction(client, conn):
     make_call(conn, phone="+919000000001", started_at=_ago(hours=1), campaign=c1)
     make_call(conn, phone="+919000000002", started_at=_ago(hours=1), campaign=c2)
     make_call(conn, phone="+919000000003", started_at=_ago(hours=1), campaign=c2)
-    _insert(conn, "handoff", department="SUPPLY", use_case_id=uc2["id"], phone="+919000000002")
     conn.commit()
     h = auth_headers(user)
     j = client.get("/api/departments/supply/dashboard", headers=h).get_json()
     assert j["stats"]["dialed"] == 1
     assert [f["use_case_id"] for f in j["funnel"]] == [uc1["id"]]
-    assert j["open_handoffs"] == []
     assert j["agents"][0]["dialed"] == 1
     assert client.get(f"/api/departments/supply/dashboard?use_case_id={uc2['id']}", headers=h).status_code == 403
     assert [i["id"] for i in client.get("/api/departments/supply/use-cases", headers=h).get_json()["items"]] == [uc1["id"]]
     admin = make_user(conn, role="ADMIN", vertical="BOTH")
     conn.commit()
     j = client.get(f"/api/departments/supply/dashboard?use_case_id={uc2['id']}", headers=auth_headers(admin)).get_json()
-    assert j["stats"]["dialed"] == 2 and len(j["open_handoffs"]) == 1
-    assert j["open_handoffs"][0]["use_case_name"] == uc2["name"]
+    assert j["stats"]["dialed"] == 2
     other = make_use_case(conn, department="DEMAND", key="d")
     conn.commit()
     assert client.get(f"/api/departments/supply/dashboard?use_case_id={other['id']}", headers=auth_headers(admin)).status_code == 404

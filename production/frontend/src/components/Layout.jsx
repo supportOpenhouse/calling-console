@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { useTheme } from '../contexts/ThemeContext.jsx';
 import { homeDept, rememberDept, userDepts } from '../utils/format.js';
 import {
-  IconTasks, IconLogs, IconPipeline, IconFollowUp, IconDialer, IconPhone, IconTicketStub,
+  IconTasks, IconLogs, IconPipeline, IconFollowUp, IconDialer, IconPhone,
   IconUsers, IconSettings, IconLeads, IconReport, IconQualified, IconRejected, IconBook, IconSun, IconMoon, IconMenu, IconLogout, IconChevron,
 } from './icons.jsx';
 import { TitleSlot } from './ui.jsx';
@@ -96,7 +96,6 @@ export default function Layout() {
           {navItem({ to: `${d}/schedule`, label: 'Schedule', Icon: IconFollowUp })}
           {navItem({ to: `${d}/campaigns`, label: 'Campaigns', Icon: IconDialer })}
           {navItem({ to: `${d}/calls`, label: 'Calls', Icon: IconPhone })}
-          {navItem({ to: `${d}/handoffs`, label: 'Hand-offs', Icon: IconTicketStub })}
           {canManage && navItem({ to: `${d}/team`, label: 'Team', Icon: IconUsers })}
           {canManage && navItem({ to: `${d}/settings`, label: 'Settings', Icon: IconSettings })}
 

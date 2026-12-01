@@ -101,7 +101,7 @@ function WorkflowDetailFor({ dept, id, manage, admin }) {
       </div>
       <div className="mt">
       <Card title="Flow">
-        <WorkflowGraph trigger={wf.trigger} parentName={parentName} rules={wf.rules} taxonomy={uc.tag_taxonomy} steps={children}
+        <WorkflowGraph trigger={wf.trigger} parentName={parentName} rules={wf.rules} taxonomy={uc.tag_taxonomy} steps={children} supply={dept === 'supply'}
           who={isStep ? { k: 'trigger', title: 'Who', lines: ["parent's leads"] } : { k: 'data', title: 'Who', lines: [dataset?.name ?? 'no dataset'] }}
           call={{ title: `Call · ${agent.name}`, lines: [uc.name, wf.from_number, `${wf.redial_policy.max_attempts} attempts · ${wf.redial_policy.window_start}–${wf.redial_policy.window_end}`] }}
           onSelect={manage ? (box) => setSp({ edit: '1', box }) : undefined}

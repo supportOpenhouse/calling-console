@@ -62,7 +62,7 @@ export default function UseCaseEditor({ dept, uc, agents, onClose, onSaved }) {
         <div><label>Colour</label><input type="color" value={v.color} onChange={(e) => set('color', e.target.value)} /></div>
         <div className="form-wide-2"><label><input type="checkbox" checked={v.active} onChange={(e) => set('active', e.target.checked)} /> Active</label></div>
         <div className="form-wide-2 page-hint" style={{ marginTop: 0 }}>
-          Pick the tags the default agent returns (count = calls so far). A tag can sit in one list only. Good + soft go to an RM as a hand-off; retry is redialled; final is never called again for this use case; DNC is blocked everywhere.
+          Pick the tags the default agent returns (count = calls so far). A tag can sit in one list only. Supply calls tagged want_to_sell / want_to_sell_later go to Direct Inventory on their own; retry is redialled; final is never called again for this use case; DNC is blocked everywhere.
           {!v.default_agent_id && ' Choose the default agent first to see its tags.'}
         </div>
         {TAX.map(([k, label]) => (

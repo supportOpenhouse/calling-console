@@ -117,4 +117,3 @@ export const HANGUP_CODE_LABEL = {
 };
 export const fmtHangup = (code, status) => (code ? `${code} ${HANGUP_CODE_LABEL[code] ?? ''}`.trim() : status);
 
-export const HANDOFF_STATUSES = ['OPEN', 'CONTACTED', 'VISIT_FIXED', 'CLOSED_WON', 'CLOSED_LOST', 'INVALID'];

@@ -85,7 +85,6 @@ _SCOPES = {
     "dataset": ("dataset", "department", "use_case_id"),
     "workflow": ("workflow", "department", "use_case_id"),
     "run": ("scheduled_run", "department", "use_case_id"),
-    "handoff": ("handoff", "department", "use_case_id"),
     "use_case": ("use_case", "department", "id"),
 }
 

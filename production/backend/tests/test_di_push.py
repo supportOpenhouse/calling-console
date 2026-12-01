@@ -185,3 +185,20 @@ def test_recently_failed_calls_are_pushed_last(conn, monkeypatch):
     sent = _stub_post(monkeypatch)
     assert push_calls_to_di(conn, {"errors": []}, limit=1, now=NOW) == 1
     assert [b["call_id"] for _, b, _ in sent] == [newer["bolna_execution_id"]]
+
+
+def test_push_sellers_made_outside_the_console(conn, monkeypatch):
+    monkeypatch.setattr(config, "DI_AI_CALLS_URL", "https://di.example/ingest")
+    monkeypatch.setattr(config, "DI_AI_CALLS_TOKEN", "tok")
+    sup = make_agent(conn)
+    seller = make_call(conn, phone="+919999900011", started_at=OLD, agent=sup, tag="Want_To_Sell")
+    later = make_call(conn, phone="+919999900012", started_at=OLD, agent=sup, tag="want_to_sell_later")
+    make_call(conn, phone="+919999900013", started_at=OLD, agent=sup, tag="do_not_want_to_sell")
+    make_call(conn, phone="+919999900014", started_at=OLD, agent=make_agent(conn, vertical="DEMAND"),
+              tag="want_to_sell")
+    make_call(conn, phone="+919999900015", started_at=OLD, agent=sup, tag="want_to_sell", status="in-progress")
+    sent = _stub_post(monkeypatch)
+    report = {"errors": []}
+    assert push_calls_to_di(conn, report, now=NOW) == 2 and report["errors"] == []
+    assert {b["call_id"] for _, b, _ in sent} == {seller["bolna_execution_id"], later["bolna_execution_id"]}
+    assert {b["campaign"] for _, b, _ in sent} == {sup["name"]}  # the agent stands in for the campaign

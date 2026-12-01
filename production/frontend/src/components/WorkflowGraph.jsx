@@ -4,18 +4,17 @@ import { describeTrigger } from '../utils/format.js';
 import { minutesLabel } from './Pickers.jsx';
 
 // Fixed-layout picture of one workflow: trigger → who → call → one branch per rule → its actions, then the use case's
-// built-in branches (greyed) and the follow-up steps. onSelect(key) makes boxes clickable; onAddRule / onRemoveRule
+// built-in branches (greyed: sellers -> Direct Inventory on Supply, the use case's DNC tags) and the follow-up steps. onSelect(key) makes boxes clickable; onAddRule / onRemoveRule
 // turn on the edit controls (builder only).
 
 const ACTION_LABEL = {
-  handoff: () => 'Hand off to RM',
   whatsapp: (a) => `WhatsApp · ${a.template || 'no template'}`,
   redial: (a) => `Redial in ${a.after_minutes ? minutesLabel(a.after_minutes) : '?'}`,
   dnc: () => 'Do-not-call everywhere',
   stop: () => 'Stop trying',
   next_step: () => 'Continue to follow-up step',
 };
-const TONE = { handoff: 'good', dnc: 'bad', stop: 'bad', redial: 'warn', whatsapp: 'info', next_step: 'info' };
+const TONE = { dnc: 'bad', stop: 'bad', redial: 'warn', whatsapp: 'info', next_step: 'info' };
 
 function condition(r) {
   const parts = [
@@ -40,14 +39,15 @@ function Box({ id, k, title, lines, tone, selected, onSelect, muted, tip, childr
 }
 
 export default function WorkflowGraph({
-  trigger, parentName, who, call, rules, taxonomy = {}, steps = [], selected, onSelect, onAddRule, onRemoveRule,
+  trigger, parentName, who, call, rules, taxonomy = {}, steps = [], supply = false, selected, onSelect, onAddRule, onRemoveRule,
   addStepHref, stepHref,
 }) {
   const wrap = useRef(null);
   const [paths, setPaths] = useState([]);
   const editable = Boolean(onAddRule);
   const defaults = [
-    ...((taxonomy.good?.length || taxonomy.soft?.length) ? [{ id: 'd-good', cond: [...(taxonomy.good ?? []), ...(taxonomy.soft ?? [])].map((t) => `tag ${t}`), act: 'Hand off to RM', tone: 'good' }] : []),
+    // the backend's di_push.SELL_TAGS: DI turns these calls into inventory leads
+    ...(supply ? [{ id: 'd-di', cond: ['tag want_to_sell', 'tag want_to_sell_later'], act: 'Direct Inventory', tone: 'good' }] : []),
     ...(taxonomy.dnc?.length ? [{ id: 'd-dnc', cond: taxonomy.dnc.map((t) => `tag ${t}`), act: 'Do-not-call everywhere', tone: 'bad' }] : []),
   ];
   const branchRows = rules.length + defaults.length + (editable ? 1 : 0) + (steps.length || addStepHref ? 1 : 0);
@@ -124,7 +124,7 @@ export default function WorkflowGraph({
           row += 1;
           return (
             <div key={d.id} className="wf-branch" style={{ gridRow: row }}>
-              <Box id={`${d.id}c`} tip="fixed, not editable" title="Use case" lines={d.cond.length > 3 ? [...d.cond.slice(0, 3), `+${d.cond.length - 3} more`] : d.cond} muted />
+              <Box id={`${d.id}c`} tip="fixed, not editable" title={d.id === 'd-di' ? 'Seller' : 'Use case'} lines={d.cond.length > 3 ? [...d.cond.slice(0, 3), `+${d.cond.length - 3} more`] : d.cond} muted />
               <div className="wf-actions"><Box id={`${d.id}a`} tip="fixed, not editable" title={d.act} tone={d.tone} muted /></div>
             </div>
           );
