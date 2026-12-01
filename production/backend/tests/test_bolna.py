@@ -1,4 +1,5 @@
 import pytest
+from datetime import datetime, timedelta, timezone
 
 from backend.services import bolna
 from backend.services.bolna import BolnaError, agent_template_variables, build_batch_csv, update_agent
@@ -65,11 +66,23 @@ def test_template_variables():
 
 def test_stub_patches_module_attributes(bolna_stub):
     bolna_stub.executions["a"] = [[{"id": "1"}], [{"id": "2"}]]
-    assert bolna.list_agent_executions("a", 1, 50) == ([{"id": "1"}], True)
-    assert bolna.list_agent_executions("a", 2, 50) == ([{"id": "2"}], False)
-    assert bolna.list_agent_executions("zz", 1, 50) == ([], False)
+    r = {"since": datetime(2026, 11, 1, tzinfo=timezone.utc), "until": datetime(2026, 11, 2, tzinfo=timezone.utc)}
+    assert bolna.list_agent_executions("a", 1, 50, **r) == ([{"id": "1"}], True)
+    assert bolna.list_agent_executions("a", 2, 50, **r) == ([{"id": "2"}], False)
+    assert bolna.list_agent_executions("zz", 1, 50, **r) == ([], False)
     assert bolna.create_batch("a", "+91", "csv", "f.csv") == {"batch_id": "bb1"}
     bolna_stub.fail_agents.add("a")
     with pytest.raises(BolnaError):
-        bolna.list_agent_executions("a")
+        bolna.list_agent_executions("a", 1, 50, **r)
     assert bolna_stub.calls[0][0] == "list_agent_executions"
+
+
+def test_list_agent_executions_sends_the_range(monkeypatch):
+    paths = []
+    monkeypatch.setattr(bolna, "_req", lambda m, p: paths.append(p) or {"data": [{"id": "1"}], "has_more": False})
+    t = datetime(2026, 11, 1, 18, 30, 0, 123456, tzinfo=timezone.utc)
+    assert bolna.list_agent_executions("a", 2, 50, since=t, until=t + timedelta(days=7)) == ([{"id": "1"}], False)
+    assert paths == ["/v2/agent/a/executions?page_number=2&page_size=50"
+                     "&from=2026-11-01T18:30:00.123Z&to=2026-11-08T18:30:00.123Z"]
+    with pytest.raises(ValueError, match="7 days"):
+        bolna.list_agent_executions("a", 1, 50, since=t, until=t + timedelta(days=7, seconds=1))

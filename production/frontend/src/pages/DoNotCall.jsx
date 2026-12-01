@@ -5,7 +5,7 @@ import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { fmtIST, queuedWarning } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
-import { PageHead, PageState, Card, Table, Why } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Table, Modal, Why } from '../components/ui.jsx';
 
 const SOURCE = {
   use_case_tag: 'Use case DNC tag',
@@ -28,6 +28,8 @@ export default function DoNotCall() {
   const [phone, setPhone] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const closeAdd = () => { setAdding(false); setPhone(''); setReason(''); };
   const qs = new URLSearchParams([...(q ? [['q', q]] : []), ...(source ? [['source', source]] : []), ['page', page]]);
   const f = useFetch(`/api/dnc?${qs}`);
   const { reload } = f;
@@ -46,7 +48,7 @@ export default function DoNotCall() {
     try {
       const warning = queuedWarning(await api.put(`/api/dnc/${encodeURIComponent(phone.trim())}`, { reason: reason.trim() || null }, { silent: true }));
       toast(warning ? `Blocked. ${warning}` : 'Blocked everywhere', warning ? 'error' : 'success');
-      setPhone(''); setReason(''); reload();
+      closeAdd(); reload();
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -76,14 +78,21 @@ export default function DoNotCall() {
   ];
   return (
     <>
-      <PageHead title="Do-not-call" sub={d ? `${d.total.toLocaleString('en-IN')} numbers` : ' '} />
-      {canAdd && (
-        <form className="toolbar" onSubmit={add}>
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="phone number" required />
-          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="reason (optional)" />
-          <Why reason={!phone.trim() && 'Enter a phone number.'}><button type="submit" className="btn-danger" disabled={busy || !phone.trim()}>Block everywhere</button></Why>
+      <PageHead title="Do-not-call" sub={d ? `${d.total.toLocaleString('en-IN')} numbers` : ' '}
+        actions={canAdd && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>+ Add number</button>} />
+      <Modal open={adding} onClose={closeAdd} title="Add a number to do-not-call">
+        <form onSubmit={add}>
+          <div className="form-grid">
+            <div><label>Phone number</label><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98100 43058" autoFocus /></div>
+            <div><label>Reason (optional)</label><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="asked not to be called" /></div>
+          </div>
+          <div className="page-hint">The number is never dialed again, in any dataset or department.</div>
+          <div className="modal-actions">
+            <Why reason={!phone.trim() && 'Enter a phone number.'}><button type="submit" className="btn-danger" disabled={busy || !phone.trim()}>Block everywhere</button></Why>
+            <button type="button" className="btn-ghost" onClick={closeAdd}>Cancel</button>
+          </div>
         </form>
-      )}
+      </Modal>
       <div className="toolbar">
         <select value={source} onChange={(e) => set('source', e.target.value)} aria-label="How it was added">
           <option value="">All sources</option>

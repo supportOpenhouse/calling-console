@@ -47,7 +47,7 @@ KB_LOCK_KEY = 42100002  # the daily society knowledge base (run_kb_refresh): nev
 CP_LOCK_KEY = 42100003  # per-CP call variables (run_cp_enrich)
 CP_ENRICH = "cpEnrich"  # the last run: {started_at, finished_at, ...counts or error}
 SYNC_SECONDS = 300
-# The quick pull between syncs (run_quick): every agent, newest first, back to QUICK_LOOKBACK (the 240 s call cap
+# The quick pull between syncs (run_quick): every agent, back to QUICK_LOOKBACK (the 240 s call cap
 # plus the extraction lag; anything later is caught by the 5-minute sync's 45-minute overlap). Bolna answers a page
 # of 20 in ~0.4 s and one of 50 in 2-8 s, hence the small page.
 QUICK_SECONDS = 10
@@ -67,11 +67,12 @@ def kb_keys(key: str) -> tuple[str, str]:
     return (KB_REFRESH, KB_REQUESTED) if key == "societies" else (f"kbRefresh:{key}", f"kbRequested:{key}")
 FULL_SYNC_HOUR_IST = 3  # the first tick after 03:00 IST each night is a full sync
 PAGE_SIZE = 50
-MAX_PAGES = 40  # per agent and run, normal and full
+MAX_PAGES = 200  # per agent and normal run: 10,000 calls (JMD dials 5,000+ a day); full syncs and backfills have no cap
 # Each agent's executions are paged back to its last full sync minus this overlap (FIRST_LOOKBACK without one):
 # calls last about 10 minutes at most, plus the extraction lag.
 LOOKBACK_OVERLAP = timedelta(minutes=45)
 FIRST_LOOKBACK = timedelta(hours=48)
+FULL_LOOKBACK = timedelta(days=2)  # the nightly full sync re-reads this much (late extraction / tags)
 # create_round writes a 'creating' batch just before it calls Bolna; one still 'creating' after this is stuck.
 STUCK_CREATING_AFTER = timedelta(minutes=10)
 # Bolna can keep saying 'scheduled' after the start time: past this the batch counts as running.
@@ -296,7 +297,7 @@ def lead_update_from_call(lead: dict, c: dict, *, first_link: bool, rules_applie
                           terminal: bool) -> dict | None:
     """The lead columns to write for call `c` (a classify_execution result), or None to leave the lead alone.
 
-    Executions arrive newest first and are seen again on later syncs, so an older call never overwrites a newer
+    Executions arrive in any order and are seen again on later syncs, so an older call never overwrites a newer
     one; it only counts its attempt the first time it is linked. The call the lead already shows rewrites it only
     until its rules have run (they may have changed the lead), and never takes a QUEUED lead out of the batch it
     was queued into after that call (create_round stamped next_dial_at; a lead QUEUED by this same call while it
@@ -487,78 +488,80 @@ def cursor_key(agent_id: str) -> str:
     return f"lastExecutionSyncAt:{agent_id}"
 
 
+def execution_ranges(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
+    """[since, until] cut into ranges Bolna's executions list accepts (at most 7 days each), newest first."""
+    out = []
+    while until >= since:
+        frm = max(since, until - bolna.EXECUTIONS_MAX_RANGE)
+        out.append((frm, until))
+        until = frm - timedelta(milliseconds=1)
+    return out
+
+
 def sync_executions(conn, report: dict, *, full: bool = False, max_pages: int | None = None,
-                    now=None, attempted: set[str] | None = None) -> set[str]:
-    """Page every agent with a live campaign (every agent on a full sync) newest first and upsert each execution.
+                    now=None, attempted: set[str] | None = None, since: datetime | None = None) -> set[str]:
+    """Upsert every agent's executions created since its lookback, each 7-day range paged to its end (Bolna's order
+    inside a range is not created_at, so there is no stopping early).
 
-    Each agent pages back to its own lookback: its cursor (`cursor_key`) minus LOOKBACK_OVERLAP, or FIRST_LOOKBACK
-    when it has none. A normal sync stops there; a full sync keeps paging (still upserting) to backfill, up to
-    `max_pages`. `max_pages=None` means no cap (the backfill); run_sync passes MAX_PAGES.
+    The lookback is the agent's cursor (`cursor_key`) minus LOOKBACK_OVERLAP, or FIRST_LOOKBACK without one; a full
+    sync goes back at least FULL_LOOKBACK; `since` (the backfill) overrides both. `max_pages` caps the pages per
+    agent (None = no cap).
 
-    Returns the ids of the agents synced fully -- no agent or execution error, and paging passed the lookback or
-    reached the last page -- and moves only their cursors to `now`. Only for those may rollup take "no call in the
-    database" to mean "never dialled". An agent that hits the cap before its lookback is reported ("executions
-    <name> (<bolna id>): capped at <N> pages before reaching lookback") and keeps its cursor; so does one whose
-    cursor could not be saved (the others carry on). `attempted` is passed to upsert_execution.
+    Returns the ids of the agents synced fully -- no agent or execution error, every range paged to its end -- and
+    moves only their cursors to `now`. Only for those may rollup take "no call in the database" to mean "never
+    dialled". An agent that hits the cap is reported ("executions <name> (<bolna id>): capped at <N> pages") and
+    keeps its cursor; so does one whose cursor could not be saved (the others carry on). `attempted` is passed to
+    upsert_execution.
     """
     now = now or _utcnow()
     with conn.cursor() as cur:
         cur.execute("SELECT * FROM agent ORDER BY created_at, id")
         agents = cur.fetchall()
-        cur.execute("SELECT DISTINCT agent_id FROM campaign c WHERE c.status::text = ANY(%s) "
-                    "OR EXISTS (SELECT 1 FROM lead l WHERE l.campaign_id = c.id AND l.status = 'QUEUED')",
-                    (LIVE_CAMPAIGN_STATUSES,))  # a stopped campaign's agent until its QUEUED leads are closed
-        live = {r["agent_id"] for r in cur.fetchall()}
     conn.commit()
     synced: set[str] = set()
     for agent in agents:
-        if not full and agent["id"] not in live:
-            continue
         report["agents"] += 1
         label = f"{agent['name']} ({agent['bolna_agent_id']})"
-        ok, passed = True, False
+        ok, capped, pages = True, False, 0
         try:
             last = get_setting(conn, cursor_key(agent["id"]))
-            since = _parse_utc(last) - LOOKBACK_OVERLAP if last else now - FIRST_LOOKBACK
-            page = 1
-            while max_pages is None or page <= max_pages:
-                items, has_more = bolna.list_agent_executions(agent["bolna_agent_id"], page, PAGE_SIZE)
-                if not items:
-                    passed = True
+            frm = since or (_parse_utc(last) - LOOKBACK_OVERLAP if last else now - FIRST_LOOKBACK)
+            if full and since is None:
+                frm = min(frm, now - FULL_LOOKBACK)
+            for r_from, r_to in execution_ranges(frm, now):
+                page = 1
+                while not capped:
+                    if max_pages is not None and pages >= max_pages:
+                        capped = True
+                        break
+                    items, has_more = bolna.list_agent_executions(agent["bolna_agent_id"], page, PAGE_SIZE,
+                                                                  since=r_from, until=r_to)
+                    pages += 1
+                    for e in items:
+                        report["executions_seen"] += 1
+                        try:
+                            upsert_execution(conn, e, agent, now, report=report, attempted=attempted)
+                            report["calls_upserted"] += 1
+                        except Exception as err:
+                            conn.rollback()
+                            ok = False
+                            _record(report, f"execution {e.get('id')}: {_msg(err)}")
+                    if not items or not has_more:
+                        break
+                    page += 1
+                if capped:
                     break
-                for e in items:
-                    report["executions_seen"] += 1
-                    created = _parse_utc(e.get("created_at"))
-                    if created is not None and created < since:
-                        passed = True
-                        if not full:
-                            continue
-                    try:
-                        upsert_execution(conn, e, agent, now, report=report, attempted=attempted)
-                        report["calls_upserted"] += 1
-                    except Exception as err:
-                        conn.rollback()
-                        ok = False
-                        _record(report, f"execution {e.get('id')}: {_msg(err)}")
-                if not has_more:
-                    passed = True
-                    break
-                if passed and not full:
-                    break
-                page += 1
-            if ok and passed:
+            if ok and not capped:
                 set_setting(conn, cursor_key(agent["id"]), _iso(now))
                 conn.commit()
                 synced.add(agent["id"])
-            elif ok:
-                _record(report, f"executions {label}: capped at {max_pages} pages before reaching lookback")
+            elif capped:
+                _record(report, f"executions {label}: capped at {max_pages} pages")
         except Exception as err:
             conn.rollback()
             _record(report, f"executions {label}: {_msg(err)}")
     return synced
 
-
-# ---------------------------------------------------------------- 4. rollup
 
 def _unconfirmed_idle_batches(cur, campaign_id: str | None, now: datetime) -> list[dict]:
     """Batches (of one campaign, or all with None) completed on the idle rule that Bolna may still be dialling:
@@ -835,7 +838,7 @@ def archive_recordings(conn, report: dict, limit: int = 40) -> None:
 
 # ---------------------------------------------------------------- run_sync
 
-def _run_steps(conn, report: dict, full: bool, max_pages: int | None) -> None:
+def _run_steps(conn, report: dict, full: bool, max_pages: int | None, since: datetime | None = None) -> None:
     def triggers():
         t = workflows.fire_triggers(conn, now=_utcnow())
         report["triggers_fired"] = len(t["fired"])
@@ -846,7 +849,7 @@ def _run_steps(conn, report: dict, full: bool, max_pages: int | None) -> None:
     attempted: set[str] = set()  # calls whose rules were tried this run: the rules step does not retry them
 
     def executions():
-        synced.update(sync_executions(conn, report, full=full, max_pages=max_pages, now=_utcnow(),
+        synced.update(sync_executions(conn, report, full=full, max_pages=max_pages, now=_utcnow(), since=since,
                                       attempted=attempted))
 
     def runs():
@@ -903,10 +906,11 @@ def sync_lock(key: int = LOCK_KEY):
             lock.close()
 
 
-def run_sync(*, full: bool = False, max_pages: int | None = None) -> dict | None:
+def run_sync(*, full: bool = False, max_pages: int | None = None, since: datetime | None = None) -> dict | None:
     """One sync under `sync_lock`. Returns the report (also saved as the lastSyncReport setting, and the IST date as
     lastFullSyncDate on a full sync), or None when another sync holds the lock. `max_pages` per agent defaults to
-    MAX_PAGES (40); 0 means no cap (manual recovery of an agent stuck behind the cap: run_sync.py --max-pages 0)."""
+    MAX_PAGES (200) on a normal sync and no cap on a full one or a backfill (`since`: executions created from then
+    on, run_sync.py --since); 0 means no cap."""
     if max_pages is not None and max_pages < 0:
         raise ValueError("max_pages must be 0 (no cap) or more")
     started = _utcnow()
@@ -917,7 +921,8 @@ def run_sync(*, full: bool = False, max_pages: int | None = None) -> dict | None
         report["started_at"], report["full"] = _iso(started), full
         conn = get_conn()
         try:
-            _run_steps(conn, report, full, MAX_PAGES if max_pages is None else (max_pages or None))
+            default = None if full or since else MAX_PAGES
+            _run_steps(conn, report, full, default if max_pages is None else (max_pages or None), since)
             report["finished_at"] = _iso(_utcnow())
             set_setting(conn, "lastSyncReport", report)
             if full:
@@ -929,7 +934,7 @@ def run_sync(*, full: bool = False, max_pages: int | None = None) -> dict | None
 
 
 def quick_pull(conn, now: datetime) -> tuple[dict, bool]:
-    """Every agent's executions created in the last QUICK_LOOKBACK, newest first (QUICK_PAGE_SIZE a page, up to
+    """Every agent's executions created in the last QUICK_LOOKBACK (QUICK_PAGE_SIZE a page, up to
     QUICK_MAX_PAGES), upserted like sync_executions. An execution whose Bolna `updated_at` matches the stored one is
     skipped. Moves no cursor: only the 5-minute sync may say an agent is fully synced (close_stale_queued relies on
     it). Returns (report, True when Bolna answered for every agent)."""
@@ -944,7 +949,8 @@ def quick_pull(conn, now: datetime) -> tuple[dict, bool]:
         report["agents"] += 1
         try:
             for page in range(1, QUICK_MAX_PAGES + 1):
-                items, has_more = bolna.list_agent_executions(agent["bolna_agent_id"], page, QUICK_PAGE_SIZE)
+                items, has_more = bolna.list_agent_executions(agent["bolna_agent_id"], page, QUICK_PAGE_SIZE,
+                                                              since=since, until=now)
                 if not items:
                     break
                 with conn.cursor() as cur:
@@ -952,13 +958,8 @@ def quick_pull(conn, now: datetime) -> tuple[dict, bool]:
                                 "WHERE bolna_execution_id = ANY(%s)", ([e["id"] for e in items],))
                     stored = {r["bolna_execution_id"]: r["u"] for r in cur.fetchall()}
                 conn.commit()
-                past = False
                 for e in items:
                     report["executions_seen"] += 1
-                    created = _parse_utc(e.get("created_at"))
-                    if created is not None and created < since:
-                        past = True
-                        continue
                     if e.get("updated_at") and stored.get(e["id"]) == e["updated_at"]:
                         continue
                     try:
@@ -967,7 +968,7 @@ def quick_pull(conn, now: datetime) -> tuple[dict, bool]:
                     except Exception as err:
                         conn.rollback()
                         _record(report, f"execution {e.get('id')}: {_msg(err)}")
-                if past or not has_more:
+                if not has_more:
                     break
         except Exception as err:
             conn.rollback()

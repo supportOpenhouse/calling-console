@@ -5,7 +5,7 @@ import copy
 import csv
 import io
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -165,8 +165,23 @@ def delete_knowledgebase(rag_id: str) -> dict:
     return _req("DELETE", f"/knowledgebase/{rag_id}")
 
 
-def list_agent_executions(agent_id: str, page: int = 1, page_size: int = 50) -> tuple[list[dict], bool]:
-    r = _req("GET", f"/v2/agent/{agent_id}/executions?page_number={page}&page_size={page_size}")
+EXECUTIONS_MAX_RANGE = timedelta(days=7)
+
+
+def _utc_ms(t: datetime) -> str:
+    return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
+
+
+def list_agent_executions(agent_id: str, page: int, page_size: int, *, since: datetime,
+                          until: datetime) -> tuple[list[dict], bool]:
+    """One page of the agent's executions created in [since, until] (both inclusive, at most 7 days apart).
+
+    Bolna requires the range: without from/to it answers with an arbitrary subset (1 Dec 2026: 7,800 of JMD's 60k+).
+    Inside a range the order is "by last run", not created_at, so callers page a range to its end."""
+    if until - since > EXECUTIONS_MAX_RANGE:
+        raise ValueError(f"executions range over 7 days: {since} - {until}")
+    r = _req("GET", f"/v2/agent/{agent_id}/executions?page_number={page}&page_size={page_size}"
+                    f"&from={_utc_ms(since)}&to={_utc_ms(until)}")
     if isinstance(r, list):
         return r, len(r) == page_size
     data = r.get("data") or []

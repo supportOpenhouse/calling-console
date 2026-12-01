@@ -75,6 +75,7 @@ class BolnaStub:
         self.agents: list[dict] = []
         self.fail_on: set[str] = set()
         self.fail_agents: set[str] = set()
+        self.ranges: list[tuple] = []  # (agent_id, since, until) of every list_agent_executions call
         self.batches: dict[str, dict] = {}
         self.kbs: dict[str, dict] = {}
         self._n = {"batch": 0, "call": 0}
@@ -101,15 +102,21 @@ class BolnaStub:
         self._rec("update_agent", agent_id, agent, system_prompt)
         return {"agent_id": agent_id, "state": "updated"}
 
-    def list_agent_executions(self, agent_id, page=1, page_size=50):
-        from backend.services.bolna import BolnaError
+    def list_agent_executions(self, agent_id, page, page_size, *, since, until):
+        """Like Bolna: only executions created in [since, until] (one without created_at always passes)."""
+        from backend.services.bolna import BolnaError, EXECUTIONS_MAX_RANGE
+        from backend.services.classify import _parse_utc
+        assert until - since <= EXECUTIONS_MAX_RANGE
         self._rec("list_agent_executions", agent_id, page, page_size)
+        self.ranges.append((agent_id, since, until))
         if agent_id in self.fail_agents:
             raise BolnaError(502, "<html>")
         pages = self.executions.get(agent_id, [])
         if page < 1 or page > len(pages):
             return [], False
-        return pages[page - 1], page < len(pages)
+        keep = [e for e in pages[page - 1]
+                if (t := _parse_utc(e.get("created_at"))) is None or since <= t <= until]
+        return keep, page < len(pages)
 
     def get_batch(self, batch_id):
         self._rec("get_batch", batch_id)

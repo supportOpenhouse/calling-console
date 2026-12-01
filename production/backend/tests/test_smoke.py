@@ -122,11 +122,11 @@ def _angry_exec(phone, tag, n):
 
 def test_backfill_marks_dnc_and_is_rerunnable(conn, bolna_stub, capsys):
     bolna_stub.agents = [{"agent_id": "ba-bf", "agent_name": "Backfill Agent"}]
-    # three pages, every execution older than the 48h first lookback: only an uncapped full page-through sees them
+    # three pages, every execution older than the 48h first lookback: only the backfill's --since range sees them
     bolna_stub.executions = {"ba-bf": [[_angry_exec("+919810000001", "Angry", 1)],
                                        [_angry_exec("+919810000002", "wrong_person", 2)],
                                        [_angry_exec("+919810000003", "qualified", 3)]]}
-    assert backfill.main() == 0
+    assert backfill.main(["--since", (FROZEN - timedelta(days=40)).date().isoformat()]) == 0
     out = capsys.readouterr().out
     assert "3 calls" in out and "2 DNC" in out
     with conn.cursor() as cur:
@@ -135,7 +135,7 @@ def test_backfill_marks_dnc_and_is_rerunnable(conn, bolna_stub, capsys):
         assert [(r["phone"], r["source"], r["reason"]) for r in cur.fetchall()] == [
             ("+919810000001", "call_tag", "Angry"), ("+919810000002", "call_tag", "wrong_person")]
     conn.rollback()
-    assert backfill.main() == 0
+    assert backfill.main(["--since", (FROZEN - timedelta(days=40)).date().isoformat()]) == 0
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) AS n FROM dnc_phone")
         assert cur.fetchone()["n"] == 2
@@ -146,7 +146,7 @@ def test_backfill_marks_dnc_and_is_rerunnable(conn, bolna_stub, capsys):
 def test_backfill_exits_1_when_sync_is_running(conn, bolna_stub, capsys):
     with sync.sync_lock() as got:
         assert got
-        assert backfill.main() == 1
+        assert backfill.main(["--since", "2026-10-01"]) == 1
     assert "already running" in capsys.readouterr().out
 
 
