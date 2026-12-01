@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { download } from '../api/client.js';
 import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { toast } from '../utils/toast.js';
 import { OUTCOME_LABEL, fmtDur, fmtHangup, fmtIST, userDepts } from '../utils/format.js';
-import { PageHead, PageState, Card, Empty, OutcomeBadge, SourceBadge, TagBadge, tagColor } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Empty, OutcomeBadge, SourceBadge, Skel, TagBadge, tagColor } from '../components/ui.jsx';
 import FilterStrip, { useUrlFilters } from '../components/FilterStrip.jsx';
 import { IconDownload } from '../components/icons.jsx';
 
@@ -41,9 +41,18 @@ function CallsFor({ dept }) {
   const picked = f.tag ? f.tag.split(',') : [];
   const toggleTag = (t) => uf.onApply({ ...uf.values,
     tag: (picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t]).join(',') });
-  const tagCounts = q.data?.tags ?? [];
-  const lastTagCount = useRef(14); // skeleton boxes while loading: as many as last time (7 a row), so nothing jumps
-  if (q.data) lastTagCount.current = tagCounts.length + 1;
+  // Tag cards keep their names while a page/filter loads: the last list seen (this dept, remembered across visits);
+  // only the numbers shimmer. n undefined = loading.
+  const tagsKey = `cc_tags_${dept}`;
+  const lastTags = useRef(null);
+  if (lastTags.current === null) lastTags.current = JSON.parse(localStorage.getItem(tagsKey) || '[]');
+  useEffect(() => {
+    if (!q.data) return;
+    lastTags.current = q.data.tags.map((t) => t.tag);
+    localStorage.setItem(tagsKey, JSON.stringify(lastTags.current));
+  }, [q.data, tagsKey]);
+  const tagCounts = q.data ? q.data.tags : lastTags.current.map((tag) => ({ tag, n: undefined }));
+  const num = (n) => (n === undefined ? <Skel w="55%" h={20} /> : n.toLocaleString('en-IN'));
   const outcomeCounts = q.data?.outcomes ?? {};
 
   async function exportCsv() {
@@ -82,24 +91,16 @@ function CallsFor({ dept }) {
             {OUTCOMES.map((o) => <option key={o} value={o}>{OUTCOME_LABEL[o]} ({(outcomeCounts[o] ?? 0).toLocaleString('en-IN')})</option>)}
           </select>
         )}>
-        {q.error ? null : !q.data ? (
-          <div className="stage-counts tag-counts" aria-busy="true" aria-label="Loading tags">
-            <div className="stage-pills">
-              {Array.from({ length: lastTagCount.current }, (_, i) => (
-                <div key={i} className="count-pill count-pill-skel"><div className="skel skel-num" /><div className="skel skel-lbl" /></div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="stage-counts tag-counts">
+        {q.error ? null : (
+          <div className="stage-counts tag-counts" aria-busy={!q.data}>
             <div className="stage-pills">
               <button type="button" className={picked.length ? 'count-pill' : 'count-pill count-pill-active'} onClick={() => uf.onApply({ ...uf.values, tag: '' })}>
-                <div className="num">{tagCounts.reduce((a, t) => a + t.n, 0).toLocaleString('en-IN')}</div><div className="lbl">ALL TAGGED</div>
+                <div className="num">{num(q.data ? tagCounts.reduce((a, t) => a + t.n, 0) : undefined)}</div><div className="lbl">ALL TAGGED</div>
               </button>
-              {[...tagCounts, ...picked.filter((t) => !tagCounts.some((x) => x.tag === t)).map((t) => ({ tag: t, n: 0 }))].map(({ tag, n }) => (
+              {[...tagCounts, ...picked.filter((t) => !tagCounts.some((x) => x.tag === t)).map((t) => ({ tag: t, n: q.data ? 0 : undefined }))].map(({ tag, n }) => (
                 <button key={tag} type="button" className={picked.includes(tag) ? 'count-pill count-pill-active' : 'count-pill'}
                   aria-pressed={picked.includes(tag)} onClick={() => toggleTag(tag)}>
-                  <div className="num" style={{ color: tagColor(tag) }}>{n.toLocaleString('en-IN')}</div>
+                  <div className="num" style={{ color: tagColor(tag) }}>{num(n)}</div>
                   <div className="lbl" title={tag.replace(/_/g, ' ').toUpperCase()}>{tag.replace(/_/g, ' ').toUpperCase()}</div>
                 </button>
               ))}

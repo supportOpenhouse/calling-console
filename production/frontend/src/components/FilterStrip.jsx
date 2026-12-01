@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal } from './ui.jsx';
+import { Modal, Skel } from './ui.jsx';
 import { IconFilter, IconReload, IconSearch } from './icons.jsx';
 
 // Direct Inventory's list header (InventoryBoard / Leads): one line of [tabs] · search + Search · Filters (n) · Reset,
@@ -53,7 +53,8 @@ export default function FilterStrip({
 
       {children}
       <div className="filtered-header">
-        <span className="muted">Showing {first}–{Math.min(page * per, total)} of {total.toLocaleString('en-IN')}</span>
+        {/* loading = no answer for these filters yet: the counts shimmer instead of a false "0 of 0" */}
+        <span className="muted">Showing {loading ? <Skel w={90} h={12} /> : <>{first}–{Math.min(page * per, total)} of {total.toLocaleString('en-IN')}</>}</span>
         <span className="toolbar-spacer" />
         <button type="button" className="btn-ghost" disabled={page <= 1} onClick={() => onPage(page - 1)}>← Prev</button>
         <span className="page-num">
@@ -64,7 +65,7 @@ export default function FilterStrip({
               setPageInput(v === '' ? '' : String(Math.min(pages, Math.max(1, Number(v)))));
             }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); goTo(); } }} onBlur={goTo} />
-          <span className="page-of">/ {pages}</span>
+          <span className="page-of">/ {loading ? <Skel w={20} h={12} /> : pages}</span>
         </span>
         <button type="button" className="btn-ghost" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next →</button>
         {onReload && (

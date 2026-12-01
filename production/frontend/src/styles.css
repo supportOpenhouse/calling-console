@@ -715,11 +715,7 @@ a.bar-row:hover { opacity: .8; }
 .tag-counts .count-pill .num { font-size: 17px; }
 .tag-counts .count-pill .lbl { font-size: 9.5px; width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Loading skeleton (Calls' tag cards while a filter or page loads) */
+/* Loading shimmer for a value (components/ui.jsx Skel); labels stay text */
 .skel { border-radius: 4px; background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%); background-size: 200% 100%; animation: skel 1.2s ease-in-out infinite; }
 @keyframes skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
-.count-pill-skel { cursor: default; gap: 6px; }
-.count-pill-skel:hover { border-color: var(--border); }
-.skel-num { width: 60%; height: 17px; }
-.skel-lbl { width: 80%; height: 9px; }

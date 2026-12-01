@@ -2,7 +2,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useFetch } from '../api/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { OUTCOME_LABEL, fmtIST, pct, userDepts } from '../utils/format.js';
-import { PageHead, PageState, Card, Stat, Bars, Table } from '../components/ui.jsx';
+import { PageHead, PageState, Card, Stat, Bars, Table, Skel } from '../components/ui.jsx';
 
 const RANGES = [[1, 'Today'], [7, '7d'], [30, '30d']];
 const inr = (n) => Number(n).toLocaleString('en-IN');
@@ -50,19 +50,22 @@ function DashboardFor({ dept }) {
       } />
   );
   if (!rangeOk) return <>{head}<PageState error="Unknown range" /></>;
-  if (!data) return <>{head}<PageState loading={loading} error={error} onRetry={reload} /></>;
+  if (!data && !loading) return <>{head}<PageState error={error} onRetry={reload} /></>;
 
-  const { stats: s, funnel, outcomes, tags, agents, up_next: upNext, balance_paused: lowBalance } = data;
-  const dialed = Number(s.dialed), connected = Number(s.connected);
-  const good = funnel.reduce((a, r) => a + r.good, 0);
-  const cost = Number(s.cost);
+  // While loading, the layout and its labels render; only the values are Skel (Stat value undefined).
+  const { stats: s, funnel, outcomes, tags, agents, up_next: upNext, balance_paused: lowBalance } = data ?? {};
+  const dialed = Number(s?.dialed), connected = Number(s?.connected);
+  const good = funnel?.reduce((a, r) => a + r.good, 0);
+  const cost = Number(s?.cost);
+  const val = (f) => (s ? f() : undefined);
+  const body = (ready, f) => (ready ? f() : <Skel w="100%" h={14} />);
   const from = istDate(days);
   const callsLink = (k, v) => `${base}/calls?${new URLSearchParams({ [k]: v, from })}`;
 
   return (
     <>
       {head}
-      {lowBalance.length > 0 && (
+      {lowBalance?.length > 0 && (
         <div className="balance-banner" role="alert">
           <strong>Bolna balance is low — {lowBalance.length === 1 ? 'a campaign was' : `${lowBalance.length} campaigns were`} paused automatically.</strong>
           {' '}Top up Bolna, then resume:{' '}
@@ -70,19 +73,19 @@ function DashboardFor({ dept }) {
         </div>
       )}
       <div className="grid-6">
-        <Stat label="Dialed" value={inr(dialed)} hint={`${s.unique_phones} unique numbers${s.previous ? ` · ${inr(s.previous)} previous` : ''}`} />
-        <Stat label="Connected" value={inr(connected)} hint={`${pct(connected, dialed)} dial → connect`}
-          tone={dialed && connected / dialed >= 0.5 ? 'green' : 'amber'} />
-        <Stat label="Good tags" value={good} hint={`${pct(good, connected)} of connected`} tone="green" />
-        <Stat label="Carrier blocked" value={s.blocked} hint={pct(Number(s.blocked), dialed)} tone="red" />
-        {dept === 'supply' && <Stat label="Sent to DI" value={inr(Number(s.sent_to_di))} hint="seller calls → Direct Inventory" tone="brand" />}
-        <Stat label="Spend" value={`₹${inr(Math.round(cost))}`}
-          hint={`${Math.round(Number(s.minutes))} talk-min · ₹${(cost / Math.max(1, good)).toFixed(0)} per good lead`} />
+        <Stat label="Dialed" value={val(() => inr(dialed))} hint={val(() => `${s.unique_phones} unique numbers${s.previous ? ` · ${inr(s.previous)} previous` : ''}`)} />
+        <Stat label="Connected" value={val(() => inr(connected))} hint={val(() => `${pct(connected, dialed)} dial → connect`)}
+          tone={s && (dialed && connected / dialed >= 0.5 ? 'green' : 'amber')} />
+        <Stat label="Good tags" value={val(() => good)} hint={val(() => `${pct(good, connected)} of connected`)} tone="green" />
+        <Stat label="Carrier blocked" value={val(() => s.blocked)} hint={val(() => pct(Number(s.blocked), dialed))} tone="red" />
+        {dept === 'supply' && <Stat label="Sent to DI" value={val(() => inr(Number(s.sent_to_di)))} hint="seller calls → Direct Inventory" tone="brand" />}
+        <Stat label="Spend" value={val(() => `₹${inr(Math.round(cost))}`)}
+          hint={val(() => `${Math.round(Number(s.minutes))} talk-min · ₹${(cost / Math.max(1, good)).toFixed(0)} per good lead`)} />
       </div>
 
       <div className="mt">
         <Card title="Funnel by use case" action={<Link className="link-sm" to={`${base}/use-cases`}>manage →</Link>}>
-          {funnel.length ? (
+          {!funnel ? <Skel w="100%" h={14} /> : funnel.length ? (
             <Table rows={funnel} cols={[
               { key: 'name', label: 'Use case', render: (r) => (
                 <button type="button" className="btn-link" style={{ padding: 0, color: 'inherit' }} onClick={() => setParam('uc', r.use_case_id)}>
@@ -101,14 +104,14 @@ function DashboardFor({ dept }) {
 
       <div className="mt grid-3">
         <Card title="Call outcomes">
-          <Bars items={outcomes.map((o) => ({ label: OUTCOME_LABEL[o.key], n: Number(o.n), href: callsLink('outcome', o.key) }))} />
+          {body(outcomes, () => <Bars items={outcomes.map((o) => ({ label: OUTCOME_LABEL[o.key], n: Number(o.n), href: callsLink('outcome', o.key) }))} />)}
         </Card>
         <Card title="Tags on connected calls">
           {/* 'untagged' is NULL in the DB; the calls filter is an exact match, so it gets no link. */}
-          <Bars items={tags.map((t) => ({ label: t.tag.replace(/_/g, ' '), n: Number(t.n), href: t.tag === 'untagged' ? undefined : callsLink('tag', t.tag) }))} />
+          {body(tags, () => <Bars items={tags.map((t) => ({ label: t.tag.replace(/_/g, ' '), n: Number(t.n), href: t.tag === 'untagged' ? undefined : callsLink('tag', t.tag) }))} />)}
         </Card>
         <Card title="Agents">
-          {agents.length ? (
+          {!agents ? <Skel w="100%" h={14} /> : agents.length ? (
             <Table rows={agents} cols={[
               { key: 'name', label: 'Agent', render: (a) => <Link to={`/agents/${a.id}`}>{a.name}</Link> },
               { key: 'dialed', label: 'Dialed', align: 'right' },
@@ -120,7 +123,7 @@ function DashboardFor({ dept }) {
 
       <div className="mt">
         <Card title="Up next on the calendar" action={<Link className="link-sm" to={`${base}/schedule`}>schedule →</Link>}>
-          {upNext.length ? (
+          {!upNext ? <Skel w="100%" h={14} /> : upNext.length ? (
             <Table rows={upNext} cols={[
               { key: 'name', label: 'Run', render: (r) => (
                 <>

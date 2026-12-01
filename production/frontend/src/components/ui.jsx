@@ -40,11 +40,17 @@ export function Card({ title, action, children }) {
 }
 
 // tone: green | amber | red | brand (else neutral)
+// Shimmer for a VALUE that is still loading; labels around it render as text (never a skeleton over known words).
+export function Skel({ w = '60%', h = 17 }) {
+  return <span className="skel" style={{ display: 'inline-block', width: w, height: h, verticalAlign: 'middle' }} aria-hidden="true" />;
+}
+
+// value undefined = still loading: the label shows, the number is a Skel.
 export function Stat({ label, value, hint, tone }) {
   return (
     <div className="stat-tile">
       <div className="st-lbl">{label}</div>
-      <div className={`st-num ${tone ? `tone-${tone}` : ''}`}>{value}</div>
+      <div className={`st-num ${tone ? `tone-${tone}` : ''}`}>{value === undefined ? <Skel w={72} h={30} /> : value}</div>
       {hint && <div className="st-hint">{hint}</div>}
     </div>
   );
