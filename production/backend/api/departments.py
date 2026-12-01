@@ -163,6 +163,13 @@ def dashboard(slug):
                 "WHERE r.department = %s AND r.status IN ('PLANNED','RUNNING')" + rf
                 + " ORDER BY r.planned_start LIMIT 8", [dept] + rp)
             up_next = cur.fetchall()
+            # campaigns the sync paused because Bolna refused a call for low balance, still paused (newest pause wins)
+            cur.execute(
+                "SELECT c.id, c.name, c.paused_at FROM campaign c WHERE c.vertical = %s AND c.status = 'PAUSED' "
+                "AND (SELECT a.meta->>'reason' FROM audit_log a WHERE a.entity = 'campaign' AND a.entity_id = c.id "
+                "AND a.action = 'campaign.pause' ORDER BY a.created_at DESC LIMIT 1) = 'bolna_balance_low' "
+                "ORDER BY c.paused_at DESC", [dept])
+            balance_paused = cur.fetchall()
         last_sync = get_setting(conn, "lastSyncReport")
     finally:
         conn.close()
@@ -170,4 +177,5 @@ def dashboard(slug):
                 {"key": "CARRIER_BLOCKED", "n": stats["blocked"]}, {"key": "VOICEMAIL", "n": stats["voicemail"]},
                 {"key": "FAILED", "n": stats["failed"]}]
     return jsonify({"days": days, "stats": stats, "funnel": funnel, "outcomes": outcomes, "tags": tags,
-                    "agents": agents, "up_next": up_next, "last_sync": last_sync})
+                    "agents": agents, "up_next": up_next, "last_sync": last_sync,
+                    "balance_paused": balance_paused})

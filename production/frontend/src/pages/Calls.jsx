@@ -12,12 +12,16 @@ import { IconDownload } from '../components/icons.jsx';
 const PER = 50;
 const FILTER_KEYS = ['source', 'agent_id', 'campaign_id', 'outcome', 'tag', 'from', 'to', 'q'];
 const SOURCE_LABEL = { console: 'Console', previous: 'Previous (outside console)' };
+// The outcome cards (DI's stage counts), in funnel order, each in its colour.
+const OUTCOME_CARDS = [
+  ['CONNECTED', 'var(--green)'], ['NOT_PICKED', 'var(--amber)'], ['VOICEMAIL', 'var(--purple)'],
+  ['CARRIER_BLOCKED', 'var(--red)'], ['FAILED', 'var(--red-fg)'], ['BALANCE_LOW', 'var(--brand)'], ['UNKNOWN', 'var(--text-muted)'],
+];
 // [facet key, filter name, label of a value]
 const SELECTS = [
   ['source', 'Source', (x) => SOURCE_LABEL[x.value] ?? x.value],
   ['agent_id', 'Agent', (x) => x.label],
   ['campaign_id', 'Campaign', (x) => x.label],
-  ['outcome', 'Outcome', (x) => OUTCOME_LABEL[x.value] ?? x.value],
   ['tag', 'Call tag', (x) => x.value],
 ];
 
@@ -67,7 +71,22 @@ function CallsFor({ dept }) {
       <FilterStrip q={uf.q} onSearch={uf.onSearch} placeholder="Search phone / name / transcript…"
         filters={SELECTS.map(([key, label, lab]) => ({ key, label, options: (facets?.[key] ?? []).map((x) => ({ value: x.value, label: lab(x), n: x.n })) }))}
         date={{ label: 'Called (IST)' }} values={uf.values} onApply={uf.onApply}
-        total={total} page={page} per={PER} onPage={uf.onPage} onReload={q.reload} loading={q.loading} />
+        total={total} page={page} per={PER} onPage={uf.onPage} onReload={q.reload} loading={q.loading}>
+        <div className="stage-counts">
+          <div className="stage-pills">
+            <button type="button" className={f.outcome ? 'count-pill' : 'count-pill count-pill-active'} onClick={() => uf.onApply({ ...uf.values, outcome: '' })}>
+              <div className="num">{Object.values(q.data?.outcomes ?? {}).reduce((a, n) => a + n, 0).toLocaleString('en-IN')}</div><div className="lbl">ALL</div>
+            </button>
+            {OUTCOME_CARDS.map(([o, color]) => (
+              <button key={o} type="button" className={f.outcome === o ? 'count-pill count-pill-active' : 'count-pill'}
+                onClick={() => uf.onApply({ ...uf.values, outcome: f.outcome === o ? '' : o })}>
+                <div className="num" style={{ color }}>{(q.data?.outcomes?.[o] ?? 0).toLocaleString('en-IN')}</div>
+                <div className="lbl">{OUTCOME_LABEL[o].toUpperCase()}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </FilterStrip>
       <Card>
         <PageState loading={q.loading} error={q.error} onRetry={q.reload} />
         {q.data && !items.length && <Empty>No calls match.</Empty>}

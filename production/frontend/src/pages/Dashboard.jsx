@@ -52,7 +52,7 @@ function DashboardFor({ dept }) {
   if (!rangeOk) return <>{head}<PageState error="Unknown range" /></>;
   if (!data) return <>{head}<PageState loading={loading} error={error} onRetry={reload} /></>;
 
-  const { stats: s, funnel, outcomes, tags, agents, up_next: upNext } = data;
+  const { stats: s, funnel, outcomes, tags, agents, up_next: upNext, balance_paused: lowBalance } = data;
   const dialed = Number(s.dialed), connected = Number(s.connected);
   const good = funnel.reduce((a, r) => a + r.good, 0);
   const cost = Number(s.cost);
@@ -62,6 +62,13 @@ function DashboardFor({ dept }) {
   return (
     <>
       {head}
+      {lowBalance.length > 0 && (
+        <div className="balance-banner" role="alert">
+          <strong>Bolna balance is low — {lowBalance.length === 1 ? 'a campaign was' : `${lowBalance.length} campaigns were`} paused automatically.</strong>
+          {' '}Top up Bolna, then resume:{' '}
+          {lowBalance.map((c, i) => <span key={c.id}>{i > 0 && ', '}<Link to={`/campaigns/${c.id}`}>{c.name}</Link> <span className="muted">({fmtIST(c.paused_at)})</span></span>)}
+        </div>
+      )}
       <div className="grid-6">
         <Stat label="Dialed" value={inr(dialed)} hint={`${s.unique_phones} unique numbers${s.previous ? ` · ${inr(s.previous)} previous` : ''}`} />
         <Stat label="Connected" value={inr(connected)} hint={`${pct(connected, dialed)} dial → connect`}

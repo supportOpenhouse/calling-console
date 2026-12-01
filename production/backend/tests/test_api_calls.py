@@ -55,6 +55,8 @@ def test_calls_list_scoped_to_dept(client, conn):
     assert client.get("/api/departments/supply/calls?source=previous", headers=h).get_json()["total"] == 1
     assert client.get("/api/departments/supply/calls?source=console", headers=h).get_json()["total"] == 1
     assert client.get("/api/departments/supply/calls?source=x", headers=h).status_code == 400
+    r = client.get("/api/departments/supply/calls?outcome=UNKNOWN&source=console", headers=h).get_json()
+    assert r["total"] == 0 and r["outcomes"] == {"CONNECTED": 1}  # cards: the other filters, not the outcome
     f = client.get("/api/departments/supply/calls/facets", headers=h).get_json()  # only values the calls have
     assert sorted((x["value"], x["n"]) for x in f["source"]) == [("console", 1), ("previous", 1)]
     assert f["agent_id"] == [{"value": sa["id"], "label": sa["name"], "n": 2}]

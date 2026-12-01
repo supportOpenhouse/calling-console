@@ -20,7 +20,7 @@ from ..services.lead_import import build_leads, guess_column_map, parse_lead_fil
 from ..services.ist import in_window, next_window_start
 from ..services.redial import ACTIVE_BATCH_STATUSES, create_round, eligible_redial_leads, policy_of, validate_policy
 from ..services.scheduler import dept_config, plan_run, replan_department
-from ..services.sync import CONSOLE_STOP, _unconfirmed_idle_batches, console_stop_stamp
+from ..services.sync import active_batches, halt_campaign
 from .auth import require_auth
 from .workflows import parse_iso
 
@@ -326,45 +326,11 @@ def start_now(id):
 
 
 def _active_batches(conn, campaign_id: str) -> list[dict]:
-    return _all(conn, "SELECT * FROM batch WHERE campaign_id = %s AND status = ANY(%s) ORDER BY created_at, id",
-                campaign_id, ACTIVE_BATCH_STATUSES)
+    return active_batches(conn, campaign_id)
 
 
 def _halt(conn, camp: dict, now: datetime) -> dict:
-    """Stop the campaign's Bolna batches that may still dial (active, or completed on the idle rule while Bolna may
-    still be dialling), stamping CONSOLE_STOP; set PAUSED (paused_at = now). Does not commit.
-
-    Only leads whose batch had not started (next_dial_at after now) go back to PENDING: a lead of a started batch may
-    have a call in progress or a result not synced yet, so it stays QUEUED for the sync's close_stale_queued, which
-    hands the ones Bolna never reached back without using an attempt. If any batch may still dial, every QUEUED lead
-    stays QUEUED."""
-    errors: list[str] = []
-    stopped = 0
-    with conn.cursor() as cur:
-        idle = _unconfirmed_idle_batches(cur, camp["id"], now)
-    for b in _active_batches(conn, camp["id"]) + idle:
-        if not b["bolna_batch_id"]:
-            errors.append(f"batch {b['id']} was being created and may still dial")
-            continue
-        try:
-            bolna.stop_batch(b["bolna_batch_id"])
-        except Exception as e:
-            errors.append(f"batch {b['id']}: {e}")
-            continue
-        with conn.cursor() as cur:
-            cur.execute("UPDATE batch SET status = 'stopped', stats = coalesce(stats, '{}'::jsonb) || %s WHERE id = %s",
-                        (Json({CONSOLE_STOP: console_stop_stamp(datetime.now(timezone.utc))}), b["id"]))  # after the stop
-        stopped += 1
-    with conn.cursor() as cur:
-        if errors:  # a batch may still dial its leads: they stay QUEUED so no later round takes them again
-            errors.append("leads left QUEUED: a batch may still be dialling")
-        else:
-            cur.execute("UPDATE lead SET status = 'PENDING', next_dial_at = NULL "
-                        "WHERE campaign_id = %s AND status = 'QUEUED' AND next_dial_at > %s", (camp["id"], now))
-        cur.execute("UPDATE campaign SET status = 'PAUSED', paused_at = %s, updated_at = now() WHERE id = %s",
-                    (now, camp["id"]))
-    audit(conn, g.user["id"], "campaign.pause", "campaign", camp["id"], {"stopped": stopped, "errors": errors})
-    return {"stopped": stopped, "errors": errors}
+    return halt_campaign(conn, camp, now, g.user["id"])
 
 
 @bp.post("/campaigns/<id>/pause")

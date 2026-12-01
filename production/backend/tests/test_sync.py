@@ -669,23 +669,36 @@ def test_campaign_waits_for_a_call_awaiting_its_rules(conn, bolna_stub):
     assert status_of(conn, "campaign", camp) == "COMPLETED"
 
 
-def test_balance_low_lead_keeps_campaign_alive_until_redialled(conn, bolna_stub):
+def test_balance_low_pauses_every_live_campaign(conn, bolna_stub):
     agent = make_agent(conn)
     camp = make_campaign(conn, agent=agent)
-    batch = make_batch(conn, camp, status="running", bolna_batch_id="bb-1", scheduled_at=NOW - timedelta(minutes=40))
+    make_batch(conn, camp, status="running", bolna_batch_id="bb-1", scheduled_at=NOW - timedelta(minutes=40))
+    other = make_campaign(conn, agent=make_agent(conn, vertical="DEMAND"), vertical="DEMAND", status="SCHEDULED")
+    make_batch(conn, other, status="scheduled", bolna_batch_id="bb-2", scheduled_at=NOW + timedelta(hours=1))
+    done = make_campaign(conn, agent=agent, status="COMPLETED")
     lead = make_lead(conn, camp, phone=P(1), status="QUEUED")
-    upsert_execution(conn, ex(agent["bolna_agent_id"], P(1), batch_id="bb-1", status="balance-low"), now=NOW)
+    report = new_report()
+    upsert_execution(conn, ex(agent["bolna_agent_id"], P(1), batch_id="bb-1", status="balance-low"), now=NOW,
+                     report=report)
     row = lead_row(conn, lead)
     assert (row["status"], row["attempts"], row["last_outcome"]) == ("PENDING", 0, "BALANCE_LOW")
-    report = new_report()
-    rollup_campaigns(conn, report, NOW, synced_agents=synced(conn))
-    assert status_of(conn, "batch", batch) == "completed"  # its one contact has a finished call
-    assert status_of(conn, "campaign", camp) == "RUNNING" and report["campaigns_completed"] == 0
-    assert dialled(bolna_stub) == []  # the 60-minute gap has not passed
-    report = new_report()
-    rollup_campaigns(conn, report, NOW + timedelta(hours=2), synced_agents=synced(conn))
-    assert report["redial_rounds"] == 1 and len(dialled(bolna_stub)) == 1 and report["errors"] == []
-    assert lead_row(conn, lead)["status"] == "QUEUED" and status_of(conn, "campaign", camp) == "RUNNING"
+    # the balance is the account's: every running / scheduled campaign is paused, its Bolna batches stopped
+    assert [status_of(conn, "campaign", c) for c in (camp, other, done)] == ["PAUSED", "PAUSED", "COMPLETED"]
+    assert sorted(a[0] for n, a in bolna_stub.calls if n == "stop_batch") == ["bb-1", "bb-2"]
+    assert len(report["errors"]) == 2 and all("paused - Bolna balance low" in x for x in report["errors"])
+    assert one(conn, "SELECT count(*) AS n FROM audit_log WHERE action = 'campaign.pause' AND user_id IS NULL "
+                     "AND meta->>'reason' = 'bolna_balance_low'")["n"] == 2
+    rollup_campaigns(conn, new_report(), NOW + timedelta(hours=2), synced_agents=synced(conn))
+    assert dialled(bolna_stub) == []  # nothing redials a paused campaign
+
+
+def test_old_balance_low_history_pauses_nothing(conn, bolna_stub):
+    agent = make_agent(conn)
+    camp = make_campaign(conn, agent=agent)
+    # a backfilled refusal from last week, made outside the console: history, not news
+    upsert_execution(conn, ex(agent["bolna_agent_id"], P(1), status="balance-low", at=NOW - timedelta(days=7)), now=NOW)
+    assert status_of(conn, "campaign", camp) == "RUNNING"
+    assert [a for n, a in bolna_stub.calls if n == "stop_batch"] == []
 
 
 def test_rollup_counts_batch_calls_and_completes_finished_batches(conn, bolna_stub):

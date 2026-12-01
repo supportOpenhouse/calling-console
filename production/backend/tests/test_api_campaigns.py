@@ -15,13 +15,14 @@ FROZEN = datetime(2026, 11, 19, 11, 0, tzinfo=IST).astimezone(timezone.utc)  # T
 
 
 def _freeze(monkeypatch, at=FROZEN):
-    """The routes read the clock through the module's `datetime`."""
+    """The routes read the clock through the module's `datetime` (and the pause, now in services/sync, through its)."""
     class Frozen(datetime):
         @classmethod
         def now(cls, tz=None):
             return at if tz is None else at.astimezone(tz)
 
     monkeypatch.setattr(campaigns_api, "datetime", Frozen)
+    monkeypatch.setattr(sync, "datetime", Frozen)
 
 
 def _synced_after(conn, agent, at):

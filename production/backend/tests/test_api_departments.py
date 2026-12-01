@@ -1,3 +1,4 @@
+from psycopg2.extras import Json
 from datetime import datetime, timedelta, timezone
 
 from ..tests.conftest import auth_headers
@@ -146,3 +147,17 @@ def test_use_case_key_slugged_and_scoped(client, conn):
     assert r.status_code == 400
     assert client.put(f"/api/use-cases/{other['id']}", json={"name": "z"}, headers=h).status_code == 403
     assert client.put("/api/use-cases/nope", json={"name": "z"}, headers=h).status_code == 404
+
+
+def test_dashboard_lists_campaigns_paused_for_low_balance(client, conn):
+    user = make_user(conn, role="MANAGER", vertical="SUPPLY")
+    agent = make_agent(conn)
+    low = make_campaign(conn, agent=agent, status="PAUSED")
+    by_hand = make_campaign(conn, agent=agent, status="PAUSED")
+    resumed = make_campaign(conn, agent=agent, status="RUNNING")
+    for c, reason in ((low, "bolna_balance_low"), (by_hand, None), (resumed, "bolna_balance_low")):
+        _insert(conn, "audit_log", action="campaign.pause", entity="campaign", entity_id=c["id"],
+                meta=Json({"reason": reason} if reason else {}))
+    conn.commit()
+    j = client.get("/api/departments/supply/dashboard?days=1", headers=auth_headers(user)).get_json()
+    assert [c["id"] for c in j["balance_paused"]] == [low["id"]]

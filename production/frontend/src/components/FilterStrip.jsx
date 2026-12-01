@@ -9,9 +9,10 @@ import { IconFilter, IconReload, IconSearch } from './icons.jsx';
 //   filters: [{ key, label, options: [{ value, label, n? }] }] — only real values, with their counts when known.
 //   date: optional { label } — adds From / To (keys `from`, `to`).
 //   values: the applied filter values ({ key: value }); onApply(values) replaces them all ({} = reset).
-//   total, page (1-based), per, onPage(p), onReload, loading.
+//   total, page (1-based), per, onPage(p), onReload, loading. children: shown between the strip and the pager
+//   (DI's stage-count cards).
 export default function FilterStrip({
-  q, onSearch, placeholder, tabs, filters = [], date, values, onApply, total, page, per, onPage, onReload, loading,
+  q, onSearch, placeholder, tabs, filters = [], date, values, onApply, total, page, per, onPage, onReload, loading, children,
 }) {
   const [qInput, setQInput] = useState(q);
   useEffect(() => { setQInput(q); }, [q]);
@@ -48,6 +49,7 @@ export default function FilterStrip({
         {count > 0 && <button type="button" className="btn-link" onClick={() => onApply({})}>Reset</button>}
       </div>
 
+      {children}
       <div className="filtered-header">
         <span className="muted">Showing {first}–{Math.min(page * per, total)} of {total.toLocaleString('en-IN')}</span>
         <span className="toolbar-spacer" />

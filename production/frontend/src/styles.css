@@ -687,3 +687,16 @@ a.bar-row:hover { opacity: .8; }
 .filter-block label { margin-bottom: 8px; }
 .range-row { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 860px) { .toolbar.strip, .filtered-header { flex-wrap: wrap; } .filter-grid { grid-template-columns: 1fr; } }
+
+/* dashboard: campaigns the sync paused because Bolna refused calls for low balance */
+.balance-banner { background: var(--red-bg); color: var(--red-fg); border: 1px solid var(--red); border-radius: var(--r); padding: 12px 16px; margin-bottom: 16px; font-size: 13.5px; line-height: 1.5; }
+.balance-banner a { color: inherit; font-weight: 700; text-decoration: underline; }
+
+/* Count cards, copied from Direct_Inventory (.stage-counts / .count-pill): click one to filter by it. */
+.stage-counts { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; }
+.stage-pills { display: flex; gap: 10px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.count-pill { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 92px; padding: 12px 14px; border-radius: var(--r); border: 1px solid var(--border); background: var(--surface); color: var(--text); transition: border-color var(--t), background var(--t), box-shadow var(--t); }
+.count-pill:hover { border-color: var(--brand); }
+.count-pill-active { border-color: var(--brand); background: var(--brand-softer); box-shadow: 0 0 0 3px var(--brand-ring); }
+.count-pill .num { font-family: 'Fraunces', serif; font-size: 24px; font-weight: 700; line-height: 1; }
+.count-pill .lbl { font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--text-muted); }

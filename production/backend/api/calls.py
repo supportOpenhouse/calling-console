@@ -52,8 +52,8 @@ def _scope(dept: str) -> tuple[list[str], list]:
     return where, params
 
 
-def _filters(dept: str) -> tuple[str, list]:
-    """WHERE clause (without the keyword) for the department's calls and the request filters."""
+def _filters(dept: str, skip: tuple[str, ...] = ()) -> tuple[str, list]:
+    """WHERE clause (without the keyword) for the department's calls and the request filters (but those in `skip`)."""
     a = request.args
     where, params = _scope(dept)
     if a.get("source"):
@@ -64,7 +64,7 @@ def _filters(dept: str) -> tuple[str, list]:
         if a.get(arg):
             where.append(f"{col} = %s")
             params.append(a[arg])
-    if a.get("outcome"):
+    if a.get("outcome") and "outcome" not in skip:
         if a["outcome"] not in _OUTCOMES:
             raise bad_request("outcome must be one of " + ", ".join(_OUTCOMES))
         where.append("c.outcome = %s")
@@ -135,7 +135,12 @@ def list_calls(slug):
                 f"l.name AS lead_name {_FROM} WHERE {where} "
                 "ORDER BY c.started_at DESC NULLS LAST, c.id LIMIT %s OFFSET %s",
                 [*params, PAGE_SIZE, (page - 1) * PAGE_SIZE])
-            return jsonify({"items": cur.fetchall(), "total": total})
+            items = cur.fetchall()
+            # the outcome cards: every outcome's count under the other filters (picking one keeps the rest visible)
+            w2, p2 = _filters(dept, skip=("outcome",))
+            cur.execute(f"SELECT c.outcome, count(*) AS n {_FROM} WHERE {w2} GROUP BY 1", p2)
+            outcomes = {r["outcome"]: r["n"] for r in cur.fetchall()}
+            return jsonify({"items": items, "total": total, "outcomes": outcomes})
     finally:
         conn.close()
 

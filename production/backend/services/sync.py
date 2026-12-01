@@ -122,6 +122,9 @@ STUCK_CALL_AFTER = timedelta(hours=24)
 # Campaigns whose agents are synced, and whose leads a call without a known batch may be linked to.
 LIVE_CAMPAIGN_STATUSES = ["RUNNING", "SCHEDULED", "PAUSED"]
 ROLLUP_CAMPAIGN_STATUSES = ["RUNNING", "SCHEDULED"]
+# A balance-low execution this recent pauses every live campaign (pause_for_balance_low); older ones are history
+# (backfill, a late full sync), unless their own campaign is still running.
+BALANCE_LOW_FRESH = timedelta(minutes=15)
 # Halted campaigns whose QUEUED leads (of a batch stopped on pause/stop) close_stale_queued still closes.
 HALTED_CAMPAIGN_STATUSES = ["PAUSED", "STOPPED"]
 # Lead statuses that become DONE when their campaign completes.
@@ -416,6 +419,7 @@ def upsert_execution(conn, e: dict, agent: dict | None = None, now=None, *, repo
         mark_dnc(conn, phone, "call_tag", reason=c["tag"])
     conn.commit()
 
+    campaign = None
     if campaign_id:
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM call WHERE bolna_execution_id = %s", (e["id"],))
@@ -423,7 +427,81 @@ def upsert_execution(conn, e: dict, agent: dict | None = None, now=None, *, repo
             cur.execute("SELECT * FROM campaign WHERE id = %s", (campaign_id,))
             campaign = cur.fetchone()
         _apply_rules(conn, call, campaign, lead, now, report, attempted)
+    if c["outcome"] == "BALANCE_LOW":
+        created = _parse_utc(e.get("created_at"))
+        if (created is not None and now - created <= BALANCE_LOW_FRESH) or (
+                campaign and campaign["status"] in ("RUNNING", "SCHEDULED")):
+            pause_for_balance_low(conn, e, now, report)
     return result
+
+
+def active_batches(conn, campaign_id: str) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT * FROM batch WHERE campaign_id = %s AND status = ANY(%s) ORDER BY created_at, id",
+                    (campaign_id, redial.ACTIVE_BATCH_STATUSES))
+        return cur.fetchall()
+
+
+def halt_campaign(conn, camp: dict, now: datetime, user_id: str | None, meta: dict | None = None) -> dict:
+    """Stop the campaign's Bolna batches that may still dial (active, or completed on the idle rule while Bolna may
+    still be dialling), stamping CONSOLE_STOP; set PAUSED (paused_at = now) and audit "campaign.pause" (user_id None = the sync; `meta` is added to the
+    entry). Does not commit.
+
+    Only leads whose batch had not started (next_dial_at after now) go back to PENDING: a lead of a started batch may
+    have a call in progress or a result not synced yet, so it stays QUEUED for the sync's close_stale_queued, which
+    hands the ones Bolna never reached back without using an attempt. If any batch may still dial, every QUEUED lead
+    stays QUEUED."""
+    errors: list[str] = []
+    stopped = 0
+    with conn.cursor() as cur:
+        idle = _unconfirmed_idle_batches(cur, camp["id"], now)
+    for b in active_batches(conn, camp["id"]) + idle:
+        if not b["bolna_batch_id"]:
+            errors.append(f"batch {b['id']} was being created and may still dial")
+            continue
+        try:
+            bolna.stop_batch(b["bolna_batch_id"])
+        except Exception as e:
+            errors.append(f"batch {b['id']}: {e}")
+            continue
+        with conn.cursor() as cur:
+            cur.execute("UPDATE batch SET status = 'stopped', stats = coalesce(stats, '{}'::jsonb) || %s WHERE id = %s",
+                        (Json({CONSOLE_STOP: console_stop_stamp(datetime.now(timezone.utc))}), b["id"]))  # after the stop
+        stopped += 1
+    with conn.cursor() as cur:
+        if errors:  # a batch may still dial its leads: they stay QUEUED so no later round takes them again
+            errors.append("leads left QUEUED: a batch may still be dialling")
+        else:
+            cur.execute("UPDATE lead SET status = 'PENDING', next_dial_at = NULL "
+                        "WHERE campaign_id = %s AND status = 'QUEUED' AND next_dial_at > %s", (camp["id"], now))
+        cur.execute("UPDATE campaign SET status = 'PAUSED', paused_at = %s, updated_at = now() WHERE id = %s",
+                    (now, camp["id"]))
+    audit(conn, user_id, "campaign.pause", "campaign", camp["id"], {"stopped": stopped, "errors": errors, **(meta or {})})
+    return {"stopped": stopped, "errors": errors}
+
+
+def pause_for_balance_low(conn, e: dict, now: datetime, report: dict | None) -> list[str]:
+    """Bolna refused execution `e` for low balance. The balance is the whole account's, so every RUNNING or SCHEDULED
+    campaign would only burn its leads on more refusals: pause them all, as the Pause button does (halt_campaign).
+    Commits per campaign. Returns the names paused; each is recorded in `report` (the sync's errors, so it shows)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT * FROM campaign WHERE status IN ('RUNNING', 'SCHEDULED') ORDER BY created_at, id")
+        camps = cur.fetchall()
+    conn.commit()
+    paused = []
+    for camp in camps:
+        try:
+            res = halt_campaign(conn, camp, now, None, {"reason": "bolna_balance_low", "execution": e.get("id")})
+            conn.commit()
+        except Exception as err:
+            conn.rollback()
+            res = {"errors": [_msg(err)]}
+        else:
+            paused.append(camp["name"])
+        if report is not None:
+            _record(report, f"campaign {camp['name']} ({camp['id']}): paused - Bolna balance low (execution "
+                            f"{e.get('id')})" + (f"; {'; '.join(res['errors'])}" if res["errors"] else ""))
+    return paused
 
 
 def _apply_rules(conn, call: dict, campaign: dict, lead: dict | None, now: datetime, report: dict | None,
