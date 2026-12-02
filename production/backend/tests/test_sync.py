@@ -1682,6 +1682,26 @@ def test_halted_campaign_hands_back_untouched_leads_only_once_fetched_after_the_
         conn.commit()
 
 
+def test_halted_campaign_hands_back_leads_bolna_reported_stopped(conn):
+    # Prod 2 Dec 2026: the stop made Bolna report every untouched contact as a "stopped" execution; the sync saved it,
+    # which cleared the lead's batch stamp -- the leads stayed QUEUED for good and resume could not dial them.
+    agent, camp, lead = _stopped_with_untouched_lead(conn, "PAUSED")
+    make_call(conn, phone=P(1), started_at=NOW - timedelta(minutes=59), status="stopped", outcome="UNKNOWN",
+              campaign=camp, lead=lead)
+    set_col(conn, "lead", lead, next_dial_at=None)
+    talking = make_lead(conn, camp, phone=P(2), status="QUEUED")  # a call that did go out: never handed back here
+    make_call(conn, phone=P(2), started_at=NOW - timedelta(minutes=50), status="in-progress", outcome="UNKNOWN",
+              campaign=camp, lead=talking)
+    set_setting(conn, cursor_key(agent["id"]), NOW.isoformat())
+    conn.commit()
+
+    rollup_campaigns(conn, new_report(), NOW, synced_agents={agent["id"]})
+
+    row = lead_row(conn, lead)
+    assert (row["status"], row["last_outcome"], row["attempts"], row["next_dial_at"]) == ("NOT_CONNECTED", None, 0, None)
+    assert lead_row(conn, talking)["status"] == "QUEUED"
+
+
 def test_halted_campaign_keeps_a_lead_whose_call_came_in(conn):
     agent, camp, lead = _stopped_with_untouched_lead(conn, "STOPPED")
     make_call(conn, phone=P(1), started_at=NOW - timedelta(minutes=30), status="in-progress", outcome="UNKNOWN",

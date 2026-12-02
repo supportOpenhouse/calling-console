@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 from psycopg2.extras import Json, execute_values
 
-from .classify import normalize_phone
+from .classify import normalize_phone, dialled_sql
 from .lead_import import parse_lead_file
 
 
@@ -176,6 +176,10 @@ def segment_where(dataset_id: str, segment: dict) -> tuple[str, list]:
         p.append(list(s["last_outcome_in"]))
     if s.get("never_called"):
         w.append("dl.last_called_at IS NULL")
+    if s.get("not_dialled_anywhere"):  # no call to the phone ever went out, from any campaign or agent
+        cond, cp = dialled_sql("c")
+        w.append(f"NOT EXISTS (select 1 from call c where c.phone = dl.phone AND {cond})")
+        p.extend(cp)
     if s.get("max_attempts") is not None:
         w.append("dl.total_attempts <= %s")
         p.append(int(s["max_attempts"]))

@@ -60,6 +60,7 @@ function readView() {
 function segmentLine(seg) {
   const parts = [
     seg.never_called && 'never called',
+    seg.not_dialled_anywhere && 'never dialled anywhere',
     seg.segments?.length && seg.segments.join(', '),
     seg.cities?.length && seg.cities.join(', '),
     seg.societies?.length && `${seg.societies.length} societies`,
@@ -310,6 +311,7 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], s
                 <Chips label="Cities" items={facets.cities} selected={segment.cities} onToggle={(v) => setSeg({ cities: toggleIn(segment.cities, v) })} />
                 <Chips label="Societies" items={facets.societies.slice(0, 30)} selected={segment.societies} onToggle={(v) => setSeg({ societies: toggleIn(segment.societies, v) })} />
                 <div><label><input type="checkbox" checked={Boolean(segment.never_called)} onChange={(e) => setSeg({ never_called: e.target.checked })} /> Never called only</label></div>
+                <div><label><input type="checkbox" checked={Boolean(segment.not_dialled_anywhere)} onChange={(e) => setSeg({ not_dialled_anywhere: e.target.checked })} /> Skip numbers dialled before (any campaign or agent)</label></div>
                 <div><label>Called so far</label><OptionSelect value={segment.max_attempts} emptyLabel="any number of times" options={ATTEMPTS} format={(n) => `at most ${n}`} onChange={(x) => setSeg({ max_attempts: x })} /></div>
                 <div><label>Cap per run</label><OptionSelect value={segment.limit} emptyLabel="no cap (up to 5,000)" options={CAP} format={(n) => `${n} people`} onChange={(x) => setSeg({ limit: x })} /></div>
                 {facets.tags.length > 0 && <Chips label="Last tag" items={facets.tags} selected={segment.last_tag_in} onToggle={(v) => setSeg({ last_tag_in: toggleIn(segment.last_tag_in, v) })} />}

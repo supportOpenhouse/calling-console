@@ -734,6 +734,19 @@ def close_stale_queued(conn, campaign_id: str, now: datetime) -> int:
             "AND NOT EXISTS (SELECT 1 FROM call k WHERE k.lead_id = l.id AND k.started_at >= l.next_dial_at) "
             "RETURNING l.id", (campaign_id,))
         window_stopped = len(cur.fetchall())
+        # Bolna reports the contacts a console stop left untouched as "stopped" / "canceled" executions; saving that
+        # call cleared the lead's batch stamp, so the rule above no longer sees it (prod 2 Dec 2026: 411 leads stuck
+        # QUEUED). A lead whose every call Bolna ended without dialling is handed back the same way.
+        cur.execute(
+            "UPDATE lead l SET status = 'NOT_CONNECTED', last_outcome = NULL, next_dial_at = NULL "
+            "WHERE l.campaign_id = %s AND l.status = 'QUEUED' "
+            f"AND EXISTS (SELECT 1 FROM batch b WHERE b.campaign_id = l.campaign_id AND b.status = 'stopped' "
+            f"            AND b.stats ? '{CONSOLE_STOP}') "
+            "AND EXISTS (SELECT 1 FROM call k WHERE k.lead_id = l.id) "
+            "AND NOT EXISTS (SELECT 1 FROM call k WHERE k.lead_id = l.id "
+            "                AND lower(k.status) <> ALL(ARRAY['stopped', 'canceled', 'cancelled'])) "
+            "RETURNING l.id", (campaign_id,))
+        window_stopped += len(cur.fetchall())
         cur.execute(
             "UPDATE lead l SET status = 'FAILED', last_outcome = 'FAILED', attempts = l.attempts + 1, "
             "next_dial_at = NULL "

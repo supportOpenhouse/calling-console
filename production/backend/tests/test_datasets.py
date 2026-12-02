@@ -64,6 +64,13 @@ def test_segment_filters_and_dnc_exclusion(conn):
     assert len(sel({"limit": 1})) == 1
     ds.mark_dnc(conn, "9810000002", "manual")
     assert "9810000002" not in sel({})
+    # dialled anywhere (another campaign / agent, not through this dataset): skipped only with not_dialled_anywhere;
+    # a call that never went out (queued, balance-low) does not count
+    agent = make_agent(conn)
+    make_call(conn, phone="9810000003", status="completed", outcome="NOT_PICKED", started_at=NOW, agent=agent)
+    make_call(conn, phone="9810000001", status="balance-low", outcome="BALANCE_LOW", started_at=NOW, agent=agent)
+    assert sel({"never_called": True}) == {"9810000003"}
+    assert sel({"not_dialled_anywhere": True}) == {"9810000001"}
     assert ds.dataset_facets(conn, d["id"])["cities"][0] == {"v": "Gurgaon", "n": 2}
 
 
