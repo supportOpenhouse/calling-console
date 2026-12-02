@@ -478,7 +478,7 @@ def _send_whatsapp(conn, call: dict, lead: dict | None, action: dict) -> str:
     try:
         whatsapp.send_template(call["phone"], template, [], "en")
     except Exception as e:
-        msg = f"whatsapp:error:{str(e)[:80]}"
+        msg = f"whatsapp:error:{str(e)[:300]}"  # Interakt says what is wrong after a long preamble
         try:
             whatsapp.release_send(conn, call["phone"], template)
         except psycopg2.Error as rel:
