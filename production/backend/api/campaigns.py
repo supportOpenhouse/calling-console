@@ -428,8 +428,9 @@ def stop(id):
         res = _halt(conn, camp, datetime.now(timezone.utc))
         with conn.cursor() as cur:
             cur.execute("UPDATE campaign SET status = 'STOPPED', completed_at = now() WHERE id = %s", (id,))
+            # its RUNNING run too: left running it holds the department calendar until its planned end
             cur.execute("UPDATE scheduled_run SET status = 'CANCELLED' WHERE campaign_id = %s "
-                        "AND status IN ('PLANNED', 'QUEUED')", (id,))
+                        "AND status IN ('PLANNED', 'QUEUED', 'RUNNING')", (id,))
         replan_department(conn, camp["vertical"])
         audit(conn, g.user["id"], "campaign.stop", "campaign", id)
         conn.commit()

@@ -283,7 +283,8 @@ def get_workflow(id):
             parent = cur.fetchone()
             cur.execute(
                 "SELECT c.*, count(l.*) FILTER (WHERE l.attempts > 0)::int AS dialed, "
-                "count(l.*) FILTER (WHERE l.status = 'CONNECTED')::int AS connected, count(l.*)::int AS leads "
+                "(SELECT count(DISTINCT k.lead_id) FROM call k WHERE k.campaign_id = c.id AND k.outcome = 'CONNECTED' "
+                "AND k.lead_id IS NOT NULL)::int AS connected, count(l.*)::int AS leads "
                 "FROM campaign c LEFT JOIN lead l ON l.campaign_id = c.id WHERE c.workflow_id = %s "
                 "GROUP BY c.id ORDER BY c.created_at DESC", (id,))
             runs = cur.fetchall()

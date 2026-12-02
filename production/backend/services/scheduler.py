@@ -125,6 +125,13 @@ def dispatch_due_runs(conn, now: datetime | None = None, errors: list | None = N
     "run <id>: start failed: <msg>"."""
     now = now or datetime.now(timezone.utc)
     started: list[str] = []
+    # close runs whose campaign finished -- before re-planning, so their calendar slot is free this tick
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE scheduled_run r SET status = CASE WHEN c.status = 'STOPPED' THEN 'CANCELLED'::run_status "
+            "ELSE 'DONE'::run_status END, planned_end = %s FROM campaign c "
+            "WHERE c.id = r.campaign_id AND r.status = 'RUNNING' AND c.status IN ('COMPLETED', 'STOPPED')", (now,))
+    conn.commit()
     for dept in DEPARTMENTS:
         replan_department(conn, dept, now)
     with conn.cursor() as cur:
@@ -173,13 +180,6 @@ def dispatch_due_runs(conn, now: datetime | None = None, errors: list | None = N
             _set_run(conn, r["id"], "RUNNING")
             started.append(r["id"])
         conn.commit()
-    # close runs whose campaign finished
-    with conn.cursor() as cur:
-        cur.execute(
-            "UPDATE scheduled_run r SET status = CASE WHEN c.status = 'STOPPED' THEN 'CANCELLED'::run_status "
-            "ELSE 'DONE'::run_status END, planned_end = %s FROM campaign c "
-            "WHERE c.id = r.campaign_id AND r.status = 'RUNNING' AND c.status IN ('COMPLETED', 'STOPPED')", (now,))
-    conn.commit()
     return started
 
 

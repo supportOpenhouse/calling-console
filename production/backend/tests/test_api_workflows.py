@@ -5,7 +5,9 @@ from .. import config
 from ..services import sync as sync_svc
 from ..tests.conftest import auth_headers
 from ..services.redial import DEFAULT_REDIAL_POLICY
-from .factories import _insert, make_agent, make_dataset, make_use_case, make_user
+from datetime import datetime, timezone
+
+from .factories import _insert, make_agent, make_call, make_campaign, make_dataset, make_lead, make_use_case, make_user
 
 ROW = {"phone": "+919810043058", "name": "Asha", "city": "Gurgaon"}
 
@@ -323,3 +325,23 @@ def test_whatsapp_action_shapes(client, conn):
                 {"type": "whatsapp", "by": "", "templates": {"active": "x"}},
                 {"type": "whatsapp_cp_city"}):
         assert _create(client, h, uc, agent, ds, rules=rule(bad)).status_code == 400, bad
+
+
+def test_detail_connected_counts_leads_with_a_connected_call(client, conn):
+    # Prod 2 Dec 2026: the workflow page said Connected 0 while its campaign said 689 -- connected leads move on to
+    # DONE / DNC, so counting lead.status = 'CONNECTED' misses them (the campaign page counts connected calls).
+    u, h = _hdr(conn)
+    uc, agent, ds = _setup(conn)
+    wid = _create(client, h, uc, agent, ds).get_json()["id"]
+    camp = make_campaign(conn, agent=agent, workflow_id=wid, use_case_id=uc["id"])
+    done = make_lead(conn, camp, phone="+919810000001", status="DONE", attempts=1)
+    twice = make_lead(conn, camp, phone="+919810000002", status="DNC", attempts=2)
+    make_lead(conn, camp, phone="+919810000003", status="NOT_CONNECTED", attempts=1)
+    at = datetime(2026, 12, 2, 6, 0, tzinfo=timezone.utc)
+    make_call(conn, phone="+919810000001", outcome="CONNECTED", started_at=at, campaign=camp, lead=done)
+    for _ in range(2):
+        make_call(conn, phone="+919810000002", outcome="CONNECTED", started_at=at, campaign=camp, lead=twice)
+    conn.commit()
+
+    stats = client.get(f"/api/workflows/{wid}", headers=h).get_json()["stats"]
+    assert (stats["dialed"], stats["connected"]) == (3, 2)

@@ -382,6 +382,27 @@ def test_resume_only_paused(client, conn, bolna_stub):
     assert not bolna_stub.calls
 
 
+def test_stop_frees_the_calendar_at_once(client, conn, bolna_stub, monkeypatch):
+    # Prod 2 Dec 2026: a stopped campaign's RUNNING run kept the department calendar busy until its planned end, so a
+    # run created right after the stop was planned 25 minutes out (and the sync only freed the slot after planning).
+    _freeze(monkeypatch)
+    u, h = _hdr(conn)
+    agent = make_agent(conn)
+    camp = make_campaign(conn, agent=agent, status="RUNNING")
+    far = FROZEN + timedelta(days=30)
+    old = _insert(conn, "scheduled_run", department="SUPPLY", campaign_id=camp["id"], status="RUNNING",
+                  requested_start=FROZEN, planned_start=FROZEN, planned_end=far)
+    other = make_campaign(conn, agent=agent, status="SCHEDULED")
+    nxt = _insert(conn, "scheduled_run", department="SUPPLY", campaign_id=other["id"], requested_start=FROZEN,
+                  planned_start=far, planned_end=far + timedelta(hours=1))
+    conn.commit()
+
+    assert client.post(f"/api/campaigns/{camp['id']}/stop", headers=h).status_code == 200
+
+    assert _rows(conn, "SELECT status FROM scheduled_run WHERE id = %s", old["id"])[0]["status"] == "CANCELLED"
+    assert _rows(conn, "SELECT planned_start FROM scheduled_run WHERE id = %s", nxt["id"])[0]["planned_start"] < far
+
+
 def test_stop(client, conn, bolna_stub, monkeypatch):
     _freeze(monkeypatch)
     u, h = _hdr(conn)
