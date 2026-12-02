@@ -8,14 +8,13 @@ import { minutesLabel } from './Pickers.jsx';
 // turn on the edit controls (builder only).
 
 const ACTION_LABEL = {
-  whatsapp: (a) => `WhatsApp · ${a.template || 'no template'}`,
-  whatsapp_cp_city: () => 'WhatsApp · by CP city',
+  whatsapp: (a) => (a.by ? `WhatsApp · by ${a.by} (${Object.keys(a.templates ?? {}).length})` : `WhatsApp · ${a.template || 'no template'}`),
   redial: (a) => `Redial in ${a.after_minutes ? minutesLabel(a.after_minutes) : '?'}`,
   dnc: () => 'Do-not-call everywhere',
   stop: () => 'Stop trying',
   next_step: () => 'Continue to follow-up step',
 };
-const TONE = { dnc: 'bad', stop: 'bad', redial: 'warn', whatsapp: 'info', whatsapp_cp_city: 'info', next_step: 'info' };
+const TONE = { dnc: 'bad', stop: 'bad', redial: 'warn', whatsapp: 'info', next_step: 'info' };
 
 function condition(r) {
   const parts = [

@@ -306,8 +306,20 @@ def test_run_over_budget_stops_until_the_user_confirms_chunks(client, conn, boln
     assert r.status_code == 200 and r.get_json()["leads"] == 3
 
 
-def test_cp_city_action_accepted(client, conn):
+def test_whatsapp_action_shapes(client, conn):
     u, h = _hdr(conn)
     uc, agent, ds = _setup(conn)
-    rules = [{"when": {"tags": ["qualified"]}, "actions": [{"type": "whatsapp_cp_city"}]}]
-    assert _create(client, h, uc, agent, ds, rules=rules).status_code == 201
+
+    def rule(action):
+        return [{"when": {"tags": ["qualified"]}, "actions": [action]}]
+
+    by_city = {"type": "whatsapp", "by": "city", "templates": {"Gurgaon": "partnerpowersale_gurgaon"}}
+    assert _create(client, h, uc, agent, ds, rules=rule(by_city)).status_code == 201
+    assert _create(client, h, uc, agent, ds, rules=rule({"type": "whatsapp", "template": "x"})).status_code == 201
+    by_field = {"type": "whatsapp", "by": "crm_rm", "templates": {"Asha": "tpl_asha"}}
+    assert _create(client, h, uc, agent, ds, rules=rule(by_field)).status_code == 201
+    for bad in ({"type": "whatsapp", "by": "city", "templates": {}},
+                {"type": "whatsapp", "by": "city", "templates": {"Gurgaon": " "}},
+                {"type": "whatsapp", "by": "", "templates": {"active": "x"}},
+                {"type": "whatsapp_cp_city"}):
+        assert _create(client, h, uc, agent, ds, rules=rule(bad)).status_code == 400, bad

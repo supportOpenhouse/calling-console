@@ -19,7 +19,7 @@ from psycopg2.extras import Json, execute_values
 
 from . import budget, whatsapp
 from .classify import DNC_TAGS, is_terminal_status
-from .datasets import mark_dnc, queued_in, select_leads_for_run, touch_dataset_lead
+from .datasets import mark_dnc, queued_in, row_field, select_leads_for_run, touch_dataset_lead
 from .ist import IST, in_window, next_window_start, parse_hhmm
 from .lead_import import spoken_bhk
 from .redial import NO_ELIGIBLE, create_round
@@ -365,7 +365,7 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
     A tag in classify.DNC_TAGS always puts the phone on the DNC list (source 'call_tag'), whatever the campaign's use
     case or workflow; the taxonomy's dnc tags ('use_case_tag') and `dnc` rule actions ('rule') add to that.
 
-    Returns what was done ("dnc", "stop", "redial", "whatsapp:<template>", "whatsapp_cp_city:<template>"), plus "<action>:error:<msg>"
+    Returns what was done ("dnc", "stop", "redial", "whatsapp:<template>" / "whatsapp:skipped:already_sent:<template>"), plus "<action>:error:<msg>"
     for each action that could not run, "dnc:queued_in:<campaign name> (<campaign id>)" for each live batch that
     still holds a phone this call put on the DNC list, "stop/redial:skipped:queued" for a lead in a live batch and
     "stop/redial:skipped:stale" when `stale` (the call is older than the lead's last call; the sync passes it: DNC
@@ -421,8 +421,7 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
         block("call_tag", call["tag"])
 
     # the workflow's own rules, on top
-    templates: list[str] = []
-    cp_city = False
+    sends: list[dict] = []  # WhatsApp actions, sent after the commit
     for rule in (wf["rules"] if wf else None) or []:
         if not rule_matches(rule, call):
             continue
@@ -430,11 +429,9 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
             kind = action.get("type")
             try:
                 if kind == "whatsapp":
-                    if not action.get("template"):
-                        raise ValueError("whatsapp needs a template")
-                    templates.append(action["template"])  # sent after the commit
-                elif kind == "whatsapp_cp_city":
-                    cp_city = True  # sent after the commit, once
+                    if not (action.get("template") or (action.get("by") and action.get("templates"))):
+                        raise ValueError("whatsapp needs a template, or templates by a field")
+                    sends.append(action)
                 elif kind == "dnc":
                     block("rule", f"result rule of workflow {wf['name']}")
                 elif kind == "stop":
@@ -454,41 +451,34 @@ def apply_result_rules(conn, call: dict, campaign: dict, lead: dict | None, *, n
     done += [f"dnc:queued_in:{q['campaign_name']} ({q['campaign_id']})" for q in held or []]
     conn.commit()
 
-    body_values = [(lead or {}).get("name") or "", ((lead or {}).get("variables") or {}).get("society_name") or ""]
-    for template in templates:
-        try:
-            whatsapp.send_template(call["phone"], template, body_values)
-            done.append(f"whatsapp:{template}")
-        except Exception as e:
-            done.append(f"whatsapp:error:{str(e)[:80]}")
-    if cp_city:
+    for action in sends:
         # After the rules commit nothing can be retried, so a DB error is reported here (with everything done so
         # far, e.g. dnc:queued_in) instead of escaping and losing the list.
         try:
-            done.append(_send_cp_city(conn, call, lead))
+            done.append(_send_whatsapp(conn, call, lead, action))
         except psycopg2.Error as e:
             conn.rollback()
-            done.append(f"whatsapp_cp_city:error:db:{str(e).strip()[:80]}")
+            done.append(f"whatsapp:error:db:{str(e).strip()[:80]}")
     return done
 
 
-def _send_cp_city(conn, call: dict, lead: dict | None) -> str:
-    """The CP's city template (whatsapp.CP_CITY_TEMPLATES), at most once per phone and template."""
-    city = ""
-    if lead and lead.get("dataset_lead_id"):
-        with conn.cursor() as cur:
-            cur.execute("SELECT city FROM dataset_lead WHERE id = %s", (lead["dataset_lead_id"],))
-            row = cur.fetchone()
-        city = (row or {}).get("city") or ""
-    template = whatsapp.CP_CITY_TEMPLATES.get(city)
-    if not template:
-        return f"whatsapp_cp_city:error:no template for city '{city}'"
+def _send_whatsapp(conn, call: dict, lead: dict | None, action: dict) -> str:
+    """One WhatsApp action: its template ("same for all"), or with `by` (a dataset field: city, segment, a CRM column)
+    the template of the lead's dataset-row value of that field (no template for the value = not sent). Templates are static (no body values). At most once per phone and
+    template (whatsapp_sent, claimed before the send, released if Interakt refuses)."""
+    if action.get("by"):
+        value = row_field(conn, lead["dataset_lead_id"], action["by"]) if lead and lead.get("dataset_lead_id") else ""
+        template = action["templates"].get(value)
+        if not template:
+            return f"whatsapp:error:no template for {action['by']} '{value}'"
+    else:
+        template = action["template"]
     if not whatsapp.claim_send(conn, call["phone"], template, call["id"]):
-        return f"whatsapp_cp_city:skipped:already_sent:{template}"
+        return f"whatsapp:skipped:already_sent:{template}"
     try:
         whatsapp.send_template(call["phone"], template, [], "en")
     except Exception as e:
-        msg = f"whatsapp_cp_city:error:{str(e)[:80]}"
+        msg = f"whatsapp:error:{str(e)[:80]}"
         try:
             whatsapp.release_send(conn, call["phone"], template)
         except psycopg2.Error as rel:
@@ -496,4 +486,4 @@ def _send_cp_city(conn, call: dict, lead: dict | None) -> str:
             return (f"{msg}; claim {call['phone']}/{template} left in whatsapp_sent "
                     f"(release failed: {str(rel).strip()[:80]})")
         return msg
-    return f"whatsapp_cp_city:{template}"
+    return f"whatsapp:{template}"

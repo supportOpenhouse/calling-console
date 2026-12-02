@@ -673,10 +673,12 @@ def test_rules_whatsapp_sent_after_db_writes(conn, monkeypatch):
     res = apply_result_rules(conn, call, camp, lead, now=NOW)
 
     assert res == ["whatsapp:seller_followup"]
-    assert sent == [(P(1), "seller_followup", ["Rajendra Kumar", "Gaur City"], NOW)]
+    assert sent == [(P(1), "seller_followup", [], NOW)]
 
 
-CP_RULE = [{"when": {"tags": ["qualified"]}, "actions": [{"type": "whatsapp_cp_city"}]}]
+CITY_TEMPLATES = {"Gurgaon": "partnerpowersale_gurgaon", "Noida": "partner_power_sale__noida",
+                  "Ghaziabad": "partnerpowersale_gzb"}
+CP_RULE = [{"when": {"tags": ["qualified"]}, "actions": [{"type": "whatsapp", "by": "city", "templates": CITY_TEMPLATES}]}]
 
 
 def _cp_setup(conn, monkeypatch, city, rules=CP_RULE, fail=None):
@@ -708,66 +710,105 @@ def _second_call(conn, camp, lead):
     return call
 
 
-def test_cp_city_sends_city_template(conn, monkeypatch):
+def test_whatsapp_by_city_sends_city_template(conn, monkeypatch):
     call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Noida")
 
-    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp_cp_city:partner_power_sale__noida"]
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:partner_power_sale__noida"]
     assert sent == [(P(1), "partner_power_sale__noida", [], "en")]
     assert _sent_rows(conn) == [(P(1), "partner_power_sale__noida")]
 
 
-def test_cp_city_once_per_phone_and_template(conn, monkeypatch):
+def test_whatsapp_by_segment_column(conn, monkeypatch):
+    rules = [{"when": {"tags": ["qualified"]},
+              "actions": [{"type": "whatsapp", "by": "segment", "templates": {"active": "tpl_active"}}]}]
+    call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Noida", rules=rules)
+    _set(conn, "dataset_lead", lead["dataset_lead_id"], segment="active")
+    conn.commit()
+
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:tpl_active"]
+    assert [s[1] for s in sent] == ["tpl_active"]
+
+
+def test_whatsapp_by_dataset_field(conn, monkeypatch):
+    rules = [{"when": {"tags": ["qualified"]},
+              "actions": [{"type": "whatsapp", "by": "crm_rm", "templates": {"Asha": "tpl_asha"}}]}]
+    call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Noida", rules=rules)
+    _set(conn, "dataset_lead", lead["dataset_lead_id"], data=Json({"crm_rm": "Asha"}))
+    conn.commit()
+
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:tpl_asha"]
+
+
+def test_whatsapp_by_field_missing_value_not_sent(conn, monkeypatch):
+    rules = [{"when": {"tags": ["qualified"]},
+              "actions": [{"type": "whatsapp", "by": "crm_rm", "templates": {"Asha": "tpl_asha"}}]}]
+    call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Noida", rules=rules)
+
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:error:no template for crm_rm ''"]
+    assert sent == []
+
+
+def test_whatsapp_once_per_phone_and_template(conn, monkeypatch):
     call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Noida")
     apply_result_rules(conn, call, camp, lead, now=NOW)
 
     again = _second_call(conn, camp, lead)
     assert apply_result_rules(conn, again, camp, lead, now=NOW) == [
-        "whatsapp_cp_city:skipped:already_sent:partner_power_sale__noida"]
+        "whatsapp:skipped:already_sent:partner_power_sale__noida"]
     assert len(sent) == 1
 
 
-def test_cp_city_unknown_city_not_sent(conn, monkeypatch):
+def test_whatsapp_same_for_all_is_once_too(conn, monkeypatch):
+    call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Noida", rules=WHATSAPP_RULE)
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:seller_followup"]
+    again = _second_call(conn, camp, lead)
+    assert apply_result_rules(conn, again, camp, lead, now=NOW) == ["whatsapp:skipped:already_sent:seller_followup"]
+    assert sent == [(P(1), "seller_followup", [], "en")]
+
+
+def test_whatsapp_by_city_unmapped_city_not_sent(conn, monkeypatch):
     call, camp, lead, sent = _cp_setup(conn, monkeypatch, "None")  # prod stores a missing city as the text 'None'
 
-    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp_cp_city:error:no template for city 'None'"]
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:error:no template for city 'None'"]
     assert sent == [] and _sent_rows(conn) == []
 
 
-def test_cp_city_without_dataset_row_not_sent(conn, monkeypatch):
+def test_whatsapp_by_city_without_dataset_row_not_sent(conn, monkeypatch):
     call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Noida")
     lead = _set(conn, "lead", lead["id"], dataset_lead_id=None)
     conn.commit()
 
-    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp_cp_city:error:no template for city ''"]
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:error:no template for city ''"]
     assert sent == []
 
 
-def test_cp_city_failed_send_releases_claim(conn, monkeypatch):
+def test_whatsapp_failed_send_releases_claim(conn, monkeypatch):
     call, camp, lead, _ = _cp_setup(conn, monkeypatch, "Ghaziabad", fail="Interakt 400: bad")
 
-    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp_cp_city:error:Interakt 400: bad"]
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:error:Interakt 400: bad"]
     assert _sent_rows(conn) == []
 
     sent = []
     monkeypatch.setattr(whatsapp, "send_template", lambda *a, **k: sent.append(a) or "{}")
     again = _second_call(conn, camp, lead)
-    assert apply_result_rules(conn, again, camp, lead, now=NOW) == ["whatsapp_cp_city:partnerpowersale_gzb"]
+    assert apply_result_rules(conn, again, camp, lead, now=NOW) == ["whatsapp:partnerpowersale_gzb"]
     assert len(sent) == 1
 
 
-def test_cp_city_alongside_plain_whatsapp(conn, monkeypatch):
+def test_whatsapp_two_actions_on_one_rule(conn, monkeypatch):
     rules = [{"when": {"tags": ["qualified"]},
-              "actions": [{"type": "whatsapp", "template": "seller_followup"}, {"type": "whatsapp_cp_city"}]}]
+              "actions": [{"type": "whatsapp", "template": "seller_followup"},
+                          {"type": "whatsapp", "by": "city", "templates": CITY_TEMPLATES}]}]
     call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Gurgaon", rules=rules)
 
     assert apply_result_rules(conn, call, camp, lead, now=NOW) == [
-        "whatsapp:seller_followup", "whatsapp_cp_city:partnerpowersale_gurgaon"]
+        "whatsapp:seller_followup", "whatsapp:partnerpowersale_gurgaon"]
     assert [s[1] for s in sent] == ["seller_followup", "partnerpowersale_gurgaon"]
 
 
-def test_cp_city_db_error_after_commit_keeps_other_results(conn, monkeypatch):
-    rules = [{"when": {"tags": ["qualified"]},
-              "actions": [{"type": "whatsapp", "template": "seller_followup"}, {"type": "whatsapp_cp_city"}]}]
+def test_whatsapp_db_error_after_commit_keeps_other_results(conn, monkeypatch):
+    rules = [{"when": {"tags": ["qualified"]}, "actions": [{"type": "redial", "after_minutes": 60},
+                                                         {"type": "whatsapp", "by": "city", "templates": CITY_TEMPLATES}]}]
     call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Noida", rules=rules)
 
     def lost(*a, **k):
@@ -776,10 +817,10 @@ def test_cp_city_db_error_after_commit_keeps_other_results(conn, monkeypatch):
     monkeypatch.setattr(whatsapp, "claim_send", lost)
     res = apply_result_rules(conn, call, camp, lead, now=NOW)
 
-    assert res == ["whatsapp:seller_followup", "whatsapp_cp_city:error:db:server closed the connection"]
+    assert res == ["redial", "whatsapp:error:db:server closed the connection"]
 
 
-def test_cp_city_failed_release_names_the_stuck_claim(conn, monkeypatch):
+def test_whatsapp_failed_release_names_the_stuck_claim(conn, monkeypatch):
     call, camp, lead, _ = _cp_setup(conn, monkeypatch, "Noida", fail="Interakt 500: down")
 
     def lost(*a, **k):
@@ -788,7 +829,7 @@ def test_cp_city_failed_release_names_the_stuck_claim(conn, monkeypatch):
     monkeypatch.setattr(whatsapp, "release_send", lost)
     res = apply_result_rules(conn, call, camp, lead, now=NOW)
 
-    assert res == [f"whatsapp_cp_city:error:Interakt 500: down; claim {P(1)}/partner_power_sale__noida left in "
+    assert res == [f"whatsapp:error:Interakt 500: down; claim {P(1)}/partner_power_sale__noida left in "
                    "whatsapp_sent (release failed: server closed the connection)"]
 
 

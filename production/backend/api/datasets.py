@@ -194,6 +194,21 @@ def facets(id):
         conn.close()
 
 
+@bp.get("/datasets/<id>/values")
+@require_auth()
+def field_values(id):
+    """?field=<column or data key>: its values with counts (WhatsApp 'categorize' rows)."""
+    field = (request.args.get("field") or "").strip()
+    if not field:
+        raise bad_request("field is required")
+    conn = get_conn()
+    try:
+        rbac.load_scoped(conn, "dataset", id, g.user, "view")
+        return jsonify({"field": field, "values": svc.field_values(conn, id, field)})
+    finally:
+        conn.close()
+
+
 @bp.post("/datasets/<id>/append")
 @require_auth()
 def append(id):

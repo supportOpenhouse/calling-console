@@ -20,7 +20,7 @@ from .datasets import public_dataset
 bp = Blueprint("workflows", __name__, url_prefix="/api")
 
 _TRIGGERS = ("MANUAL", "SCHEDULE", "ON_NEW_LEAD", "AFTER_STEP")
-_ACTIONS = ("redial", "whatsapp", "whatsapp_cp_city", "next_step", "dnc", "stop")
+_ACTIONS = ("redial", "whatsapp", "next_step", "dnc", "stop")
 _FIELDS = ("use_case_id", "name", "purpose", "agent_id", "dataset_id", "segment", "from_number", "variable_map",
            "trigger", "redial_policy", "rules", "parent_id", "step_order", "priority", "active")
 
@@ -85,9 +85,22 @@ def _check_rules(rules) -> list:
                 raise bad_request("action type must be one of " + ", ".join(_ACTIONS))
             if a["type"] == "redial" and not _positive(a.get("after_minutes")):
                 raise bad_request("a redial action needs after_minutes above 0")
-            if a["type"] == "whatsapp" and not (isinstance(a.get("template"), str) and a["template"].strip()):
-                raise bad_request("a whatsapp action needs a template")
+            if a["type"] == "whatsapp":
+                _check_whatsapp(a)
     return rules
+
+
+def _check_whatsapp(a: dict) -> None:
+    """Same for all: {"template"}. Categorize: {"by": <dataset field>, "templates": {value: template, ...}}."""
+    if "by" in a:
+        if not (isinstance(a["by"], str) and a["by"].strip()):
+            raise bad_request("categorize needs a field")
+        tpl = a.get("templates")
+        if not (isinstance(tpl, dict) and tpl and all(isinstance(k, str) and k.strip() and isinstance(v, str)
+                                                      and v.strip() for k, v in tpl.items())):
+            raise bad_request(f"categorize by {a['by']} needs a template for each value listed")
+    elif not (isinstance(a.get("template"), str) and a["template"].strip()):
+        raise bad_request("a whatsapp action needs a template")
 
 
 def _check_one_new_lead(conn, v: dict, self_id: str | None) -> None:

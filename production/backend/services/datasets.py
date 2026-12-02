@@ -121,6 +121,33 @@ def pull_dataset_from_source(conn, dataset: dict) -> dict:
                                {"phone": cfg.get("phone_field"), "name": cfg.get("name_field")})
 
 
+# A dataset field = one of the row's own columns, else a key of its data (the source file's / CRM's columns).
+ROW_COLUMNS = ("city", "society", "segment")
+
+
+def _field_sql(field: str) -> tuple[str, list]:
+    return (field, []) if field in ROW_COLUMNS else ("data->>%s", [field])
+
+
+def field_values(conn, dataset_id: str, field: str) -> list[dict]:
+    """The values `field` takes in the dataset, most common first (top 100), with counts."""
+    expr, params = _field_sql(field)
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT {expr} AS v, count(*) AS n FROM dataset_lead WHERE dataset_id = %s AND {expr} IS NOT NULL "
+                    f"AND {expr} <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 100",
+                    [*params, dataset_id, *params, *params])
+        return [{"v": r["v"], "n": int(r["n"])} for r in cur.fetchall()]
+
+
+def row_field(conn, dataset_lead_id: str, field: str) -> str:
+    """One dataset row's value of `field` ('' when the row or the value is missing)."""
+    expr, params = _field_sql(field)
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT {expr} AS v FROM dataset_lead WHERE id = %s", [*params, dataset_lead_id])
+        row = cur.fetchone()
+    return ((row or {}).get("v") or "")
+
+
 def dataset_facets(conn, dataset_id: str) -> dict:
     out: dict = {}
     with conn.cursor() as cur:

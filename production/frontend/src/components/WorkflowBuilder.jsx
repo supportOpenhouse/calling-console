@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { api } from '../api/client.js';
 import { useFetch } from '../api/useFetch.js';
 import { ATTEMPTS, CAP, DELAY_HOURS, EVERY_MINUTES, MultiSelect, OptionSelect, PRIORITY, REDIAL_AFTER, TagPicker, minutesLabel } from './Pickers.jsx';
@@ -8,8 +8,7 @@ import RedialPolicyFields from './RedialPolicyFields.jsx';
 
 const OUTCOMES = ['CONNECTED', 'NOT_PICKED', 'CARRIER_BLOCKED', 'VOICEMAIL', 'FAILED'];
 const ACTIONS = [
-  ['whatsapp', 'Send WhatsApp template'],
-  ['whatsapp_cp_city', 'WhatsApp by CP city'],
+  ['whatsapp', 'Send WhatsApp'],
   ['redial', 'Redial later'],
   ['dnc', 'Do-not-call everywhere'],
   ['stop', 'Stop trying'],
@@ -195,8 +194,8 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], s
                   {r.actions.map((a, k) => (
                     <span key={k} className="chip" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                       {ACTIONS.find(([t]) => t === a.type)[1]}
-                      {a.type === 'whatsapp' && <input style={{ width: 130, padding: '2px 8px' }} placeholder="template" value={a.template}
-                        onChange={(e) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? { ...y, template: e.target.value } : y)) }))} />}
+                      {a.type === 'whatsapp' && <WhatsAppAction a={a} datasetId={isStep ? '' : datasetId} columns={ds?.columns ?? []}
+                        onChange={(na) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? na : y)) }))} />}
                       {a.type === 'redial' && <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>after <OptionSelect value={a.after_minutes} options={REDIAL_AFTER} format={minutesLabel}
                         onChange={(v) => patchRule(i, (x) => ({ ...x, actions: x.actions.map((y, m) => (m === k ? { ...y, after_minutes: v } : y)) }))} /></span>}
                       <button type="button" className="modal-close" style={{ fontSize: 16 }} aria-label="Remove action"
@@ -404,5 +403,64 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], s
       </aside>
     </div>
     </>
+  );
+}
+
+
+// WhatsApp action: "Same for all" = {type, template}; "Categorize" = {type, by: <dataset field>, templates: {value: template}}.
+// The field is a row column (city, segment, society) or any column of the dataset; a CP whose value has no row gets nothing.
+// Values are suggested from the dataset (top 100 with counts) and can be typed (follow-up steps have no dataset).
+function WhatsAppAction({ a, datasetId, columns, onChange }) {
+  const by = a.by ?? null;
+  const rows = Object.entries(a.templates ?? {});
+  const setRows = (r) => onChange({ type: 'whatsapp', by, templates: Object.fromEntries(r) });
+  const valuesQ = useFetch(by && datasetId ? `/api/datasets/${datasetId}/values?field=${encodeURIComponent(by)}` : null);
+  const values = valuesQ.data?.values ?? [];
+  const unused = values.filter((x) => !(x.v in (a.templates ?? {})));
+  const fields = [...new Set(['city', 'segment', 'society', ...columns])];
+  const listId = useId();
+  const inp = { width: 230, padding: '2px 8px' };
+  const sel = { width: 'auto', padding: '2px 8px' };
+  return (
+    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+      <select value={by ? 'by' : 'same'} aria-label="WhatsApp template mode" style={sel}
+        onChange={(e) => onChange(e.target.value === 'by' ? { type: 'whatsapp', by: 'city', templates: {} } : { type: 'whatsapp', template: '' })}>
+        <option value="same">Same for all</option>
+        <option value="by">Categorize</option>
+      </select>
+      {!by && <input style={inp} placeholder="template" value={a.template ?? ''}
+        onChange={(e) => onChange({ type: 'whatsapp', template: e.target.value })} />}
+      {by && (
+        <>
+          <span>by</span>
+          <select value={by} aria-label="Category field" style={sel}
+            onChange={(e) => onChange({ type: 'whatsapp', by: e.target.value, templates: {} })}>
+            {fields.map((f) => <option key={f} value={f}>{f}</option>)}
+          </select>
+          <datalist id={listId}>{values.map((x) => <option key={x.v} value={x.v}>{`${x.n}`}</option>)}</datalist>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flexBasis: '100%' }}>
+            {rows.map(([value, tpl], n) => (
+              <span key={n} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                <input style={{ ...inp, width: 160 }} list={listId} placeholder={by} value={value} aria-label={`${by} value ${n + 1}`}
+                  onChange={(e) => setRows(rows.map((r, j) => (j === n ? [e.target.value, r[1]] : r)))} />
+                <span>→</span>
+                <input style={inp} placeholder="template" value={tpl} aria-label={`Template for ${value || `value ${n + 1}`}`}
+                  onChange={(e) => setRows(rows.map((r, j) => (j === n ? [r[0], e.target.value] : r)))} />
+                <button type="button" className="modal-close" style={{ fontSize: 14 }} aria-label={`Remove ${value || `value ${n + 1}`}`}
+                  onClick={() => setRows(rows.filter((_, j) => j !== n))}>×</button>
+              </span>
+            ))}
+            <span style={{ display: 'inline-flex', gap: 12 }}>
+              <button type="button" className="btn-link" style={{ padding: 0 }}
+                onClick={() => setRows([...rows, [unused[0]?.v ?? '', '']])}>+ {by}</button>
+              {unused.length > 1 && (
+                <button type="button" className="btn-link" style={{ padding: 0 }}
+                  onClick={() => setRows([...rows, ...unused.map((x) => [x.v, ''])])}>+ all {unused.length} values</button>
+              )}
+            </span>
+          </span>
+        </>
+      )}
+    </span>
   );
 }

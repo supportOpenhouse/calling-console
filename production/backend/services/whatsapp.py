@@ -40,15 +40,6 @@ def send_template(phone_e164: str, template: str, body_values: list[str], langua
     return res.text
 
 
-# "WhatsApp by CP city" rule action: dataset_lead.city of the CP -> a static Interakt template (no body values; the
-# header is set inside the template). ponytail: hard-coded for the CP sale campaign; a templates page when more come.
-CP_CITY_TEMPLATES = {
-    "Gurgaon": "partnerpowersale_gurgaon",
-    "Noida": "partner_power_sale__noida",
-    "Ghaziabad": "partnerpowersale_gzb",
-}
-
-
 def claim_send(conn, phone: str, template: str, call_id: str) -> bool:
     """Reserve the one send of `template` to `phone` (whatsapp_sent). False = already sent. Commits."""
     with conn.cursor() as cur:

@@ -42,6 +42,10 @@ def test_create_dataset_upload_and_rows(client, conn):
     items = client.get("/api/departments/supply/datasets", headers=h).get_json()["items"]
     assert [(i["never_called"], i["dnc"]) for i in items] == [(2, 0)]
     assert client.get(f"/api/datasets/{ds['id']}/facets", headers=h).get_json()["cities"]
+    vals = lambda f: client.get(f"/api/datasets/{ds['id']}/values?field={f}", headers=h)
+    assert sorted(x["v"] for x in vals("city").get_json()["values"]) == ["Delhi", "Gurgaon"]
+    assert sorted(x["v"] for x in vals("name").get_json()["values"]) == ["Asha", "Ravi"]  # a field in the row's data
+    assert vals("").status_code == 400
 
 
 def test_create_validation(client, conn):
@@ -96,7 +100,7 @@ def test_dataset_of_other_dept_403(client, conn):
     conn.commit()
     i = ds["id"]
     for method, path, kw in (
-            ("get", "", {}), ("get", "/rows", {}), ("get", "/facets", {}),
+            ("get", "", {}), ("get", "/rows", {}), ("get", "/facets", {}), ("get", "/values?field=city", {}),
             ("post", "/append", {"data": {"file": (io.BytesIO(CSV), "s.csv")}, "content_type": "multipart/form-data"}),
             ("post", "/pull", {}), ("post", "/preview", {"json": {}}), ("delete", "", {})):
         r = getattr(client, method)(f"/api/datasets/{i}{path}", headers=h, **kw)
