@@ -64,7 +64,9 @@ DNC_TAGS = ["dnc", "do_not_call", "angry", "wrong_person"]
 
 _TAG_KEYS = ["call_tag", "tag", "lead_tag", "disposition", "owner_intent", "intent", "cp_intent"]
 _TURN = re.compile(r"^\s*(assistant|agent|user)\s*:\s*(.*)$", re.I)
-_CODE_IN_REASON = re.compile(r"\b(3010|3080|3020|3040|4010|4000)\b")
+_CODE_IN_REASON = re.compile(r"\b(3010|3020|3040|3070|3080|3110|4010|4000)\b")
+# Plivo hangup codes the user counts as carrier blocked (2 Dec 2026), whatever termination_reason Bolna gives
+CARRIER_BLOCKED_CODES = {3010, 3020, 3070, 3080, 3110}
 _VOICEMAIL_REASON = re.compile(r"voicemail|answering machine", re.I)
 
 
@@ -213,19 +215,19 @@ def classify_execution(e: dict) -> dict:
         outcome = "UNKNOWN"
     elif e.get("answered_by_voice_mail") is True:  # Bolna's voicemail detector
         outcome = "VOICEMAIL"
+    elif code in CARRIER_BLOCKED_CODES:
+        outcome = "CARRIER_BLOCKED"
     elif term in _BY_REASON:
         outcome = _BY_REASON[term]
     elif term in _REACHED:  # picked up; silent (no human turn) is Not picked, not voicemail (user, 1 Dec 2026)
         outcome = "CONNECTED" if human_turns > 0 else "NOT_PICKED"
         if outcome == "CONNECTED" and not tag and human_turns <= 1 and duration_sec < 20:
             outcome = "NOT_PICKED"  # hung up on the opener: redialled (user kept this rule, 1 Dec 2026)
-    elif code == 3010:
-        outcome = "CARRIER_BLOCKED"
     elif code == 4010 or _VOICEMAIL_REASON.search(reason) or tag == "voicemail":
         outcome = "VOICEMAIL"
-    elif code == 3080 or status in ("failed", "error"):
+    elif status in ("failed", "error"):
         outcome = "FAILED"
-    elif code in (3020, 3040) or status in ("no-answer", "busy", "canceled", "cancelled"):
+    elif code == 3040 or status in ("no-answer", "busy", "canceled", "cancelled"):
         outcome = "NOT_PICKED"
     elif status in ("completed", "call-disconnected") or code == 4000:
         outcome = "CONNECTED" if human_turns > 0 else "NOT_PICKED"

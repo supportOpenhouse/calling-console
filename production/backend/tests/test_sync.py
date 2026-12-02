@@ -1162,7 +1162,7 @@ def _live_at_window_end(conn, agent=None, *, kind="FIRST", start=ist(18)):
     upsert_execution(conn, bolna_execution(
         agent_id=agent["bolna_agent_id"], created_at=(start + timedelta(minutes=20)).isoformat(), batch_id="bb-1",
         status="no-answer", telephony_data={"to_number": P(2), "from_number": "+918000000001",
-                                           "hangup_provider_code": 3020}), now=start + timedelta(minutes=30))
+                                           "hangup_provider_code": 3000}), now=start + timedelta(minutes=30))
     return camp, batch, untouched, called
 
 

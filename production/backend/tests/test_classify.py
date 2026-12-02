@@ -9,7 +9,7 @@ CASES = [
     (dict(telephony_data={"hangup_provider_code": 3010}), "CARRIER_BLOCKED"),
     (dict(telephony_data={"hangup_provider_code": 4010}), "VOICEMAIL"),
     (dict(telephony_data={"hangup_reason": "answering machine detected"}), "VOICEMAIL"),
-    (dict(telephony_data={"hangup_provider_code": 3080}), "FAILED"),
+    (dict(telephony_data={"hangup_provider_code": 3080}), "CARRIER_BLOCKED"),
     (dict(status="no-answer", transcript=None), "NOT_PICKED"),
     (dict(telephony_data={"hangup_reason": "x 3040 y"}, transcript=None), "NOT_PICKED"),
     (dict(transcript="assistant: hello\nuser: haan ji kaun", conversation_duration=40), "CONNECTED"),
@@ -89,8 +89,12 @@ def _tr(reason, **kw):
 
 
 def test_termination_reason_decides_the_outcome():
-    busy = {"status": "busy", "telephony_data": {"to_number": "+919810000001", "hangup_provider_code": 3010}}
-    assert _tr("busy", **busy) == "NOT_PICKED"  # Bolna: busy, though code 3010 used to mean carrier blocked
+    assert _tr("busy", status="busy") == "NOT_PICKED"
+    # these Plivo codes are carrier blocked whatever the reason (user, 2 Dec 2026)
+    for code, reason in ((3010, "busy"), (3020, "no_answer"), (3070, "number_unreachable"),
+                         (3080, "network_error"), (3110, "declined")):
+        tel = {"to_number": "+919810000001", "hangup_provider_code": code}
+        assert _tr(reason, status="busy", telephony_data=tel) == "CARRIER_BLOCKED", code
     assert _tr("number_blocked", status="failed") == "CARRIER_BLOCKED"
     assert _tr("no_answer", status="no-answer") == "NOT_PICKED"
     assert _tr("invalid_number", status="failed") == "FAILED"

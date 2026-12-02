@@ -73,6 +73,12 @@ def _filters(dept: str, skip: tuple[str, ...] = ()) -> tuple[str, list]:
             raise bad_request("outcome must be one or more (comma-separated) of " + ", ".join(_OUTCOMES))
         where.append("c.outcome::text = ANY(%s)")
         params.append(picked)
+    if a.get("hangup_code"):
+        try:
+            where.append("c.hangup_code = %s")
+            params.append(int(a["hangup_code"]))
+        except ValueError:
+            raise bad_request("hangup_code must be a number")
     if a.get("from"):
         where.append("c.started_at >= %s")
         params.append(_ist_day("from"))
@@ -93,6 +99,7 @@ _FACETS = {
     "campaign_id": ("c.campaign_id::text", "k.name"),
     "outcome": ("c.outcome", None),
     "tag": ("c.tag", None),
+    "hangup_code": ("c.hangup_code::text", None),
 }
 
 

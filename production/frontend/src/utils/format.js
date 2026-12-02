@@ -111,9 +111,12 @@ export function fmtImport(s) {
   return `+${s.added} new · ${s.updated} refreshed · ${s.invalid} invalid · ${s.duplicates} dupes`;
 }
 
-// Bolna hangup codes (port of HANGUP_CODE_LABEL in the old console's lib/classify.ts).
+// Hangup codes: the reason Bolna gives with each on prod (2 Dec 2026). Carrier blocked = 3010/3020/3070/3080/3110.
 export const HANGUP_CODE_LABEL = {
-  3010: 'Carrier blocked', 3080: 'Carrier error', 3020: 'No answer', 3040: 'Declined / busy', 4010: 'Voicemail', 4000: 'Normal',
+  2000: 'Invalid destination', 3000: 'Unanswered', 3010: 'Busy', 3020: 'Rejected', 3040: 'Forbidden',
+  3050: 'Invalid number', 3070: 'Request timeout', 3080: 'Carrier error', 3110: 'Carrier declined',
+  4000: 'Recipient hung up', 4010: 'Voicemail detected', 5000: 'Network error', 5020: 'Routing error',
+  6000: 'Call limit exceeded', 6010: 'Did not answer',
 };
 export const fmtHangup = (code, status) => (code ? `${code} ${HANGUP_CODE_LABEL[code] ?? ''}`.trim() : status);
 

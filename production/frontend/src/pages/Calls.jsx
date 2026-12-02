@@ -10,7 +10,7 @@ import FilterStrip, { useUrlFilters } from '../components/FilterStrip.jsx';
 import { IconDownload } from '../components/icons.jsx';
 
 const PER = 50;
-const FILTER_KEYS = ['source', 'agent_id', 'campaign_id', 'outcome', 'tag', 'from', 'to', 'q'];
+const FILTER_KEYS = ['source', 'agent_id', 'campaign_id', 'hangup_code', 'outcome', 'tag', 'from', 'to', 'q'];
 const SOURCE_LABEL = { console: 'Console', previous: 'Previous (outside console)' };
 const OUTCOMES = ['CONNECTED', 'NOT_PICKED', 'VOICEMAIL', 'CARRIER_BLOCKED', 'FAILED', 'BALANCE_LOW', 'UNKNOWN'];
 // [facet key, filter name, label of a value]
@@ -18,6 +18,7 @@ const SELECTS = [
   ['source', 'Source', (x) => SOURCE_LABEL[x.value] ?? x.value],
   ['agent_id', 'Agent', (x) => x.label],
   ['campaign_id', 'Campaign', (x) => x.label],
+  ['hangup_code', 'Hangup code', (x) => fmtHangup(x.value)],
 ];
 
 export default function Calls() {
