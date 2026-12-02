@@ -414,8 +414,10 @@ export default function WorkflowBuilder({ dept, data, initial, workflows = [], s
 // Values are suggested from the dataset (top 100 with counts) and can be typed (follow-up steps have no dataset).
 function WhatsAppAction({ a, datasetId, columns, onChange }) {
   const by = a.by ?? null;
+  // every change keeps the header image (one per action: sent with whichever template it picks)
+  const emit = (x) => onChange(a.header_image ? { ...x, header_image: a.header_image } : x);
   const rows = Object.entries(a.templates ?? {});
-  const setRows = (r) => onChange({ type: 'whatsapp', by, templates: Object.fromEntries(r) });
+  const setRows = (r) => emit({ type: 'whatsapp', by, templates: Object.fromEntries(r) });
   const valuesQ = useFetch(by && datasetId ? `/api/datasets/${datasetId}/values?field=${encodeURIComponent(by)}` : null);
   const values = valuesQ.data?.values ?? [];
   const unused = values.filter((x) => !(x.v in (a.templates ?? {})));
@@ -426,17 +428,17 @@ function WhatsAppAction({ a, datasetId, columns, onChange }) {
   return (
     <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
       <select value={by ? 'by' : 'same'} aria-label="WhatsApp template mode" style={sel}
-        onChange={(e) => onChange(e.target.value === 'by' ? { type: 'whatsapp', by: 'city', templates: {} } : { type: 'whatsapp', template: '' })}>
+        onChange={(e) => emit(e.target.value === 'by' ? { type: 'whatsapp', by: 'city', templates: {} } : { type: 'whatsapp', template: '' })}>
         <option value="same">Same for all</option>
         <option value="by">Categorize</option>
       </select>
       {!by && <input style={inp} placeholder="template" value={a.template ?? ''}
-        onChange={(e) => onChange({ type: 'whatsapp', template: e.target.value })} />}
+        onChange={(e) => emit({ type: 'whatsapp', template: e.target.value })} />}
       {by && (
         <>
           <span>by</span>
           <select value={by} aria-label="Category field" style={sel}
-            onChange={(e) => onChange({ type: 'whatsapp', by: e.target.value, templates: {} })}>
+            onChange={(e) => emit({ type: 'whatsapp', by: e.target.value, templates: {} })}>
             {fields.map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
           <datalist id={listId}>{values.map((x) => <option key={x.v} value={x.v}>{`${x.n}`}</option>)}</datalist>
@@ -463,6 +465,9 @@ function WhatsAppAction({ a, datasetId, columns, onChange }) {
           </span>
         </>
       )}
+      <input style={{ ...inp, flexBasis: '100%', width: 'auto' }} placeholder="header image link (https://…), if the template has an image header"
+        aria-label="Header image link" value={a.header_image ?? ''}
+        onChange={(e) => { const { header_image: _h, ...rest } = a; onChange(e.target.value ? { ...rest, header_image: e.target.value } : rest); }} />
     </span>
   );
 }

@@ -319,11 +319,14 @@ def test_whatsapp_action_shapes(client, conn):
     assert _create(client, h, uc, agent, ds, rules=rule(by_city)).status_code == 201
     assert _create(client, h, uc, agent, ds, rules=rule({"type": "whatsapp", "template": "x"})).status_code == 201
     by_field = {"type": "whatsapp", "by": "crm_rm", "templates": {"Asha": "tpl_asha"}}
+    with_image = {"type": "whatsapp", "template": "x", "header_image": "https://x/p.png"}
+    assert _create(client, h, uc, agent, ds, rules=rule(with_image)).status_code == 201
     assert _create(client, h, uc, agent, ds, rules=rule(by_field)).status_code == 201
     for bad in ({"type": "whatsapp", "by": "city", "templates": {}},
                 {"type": "whatsapp", "by": "city", "templates": {"Gurgaon": " "}},
                 {"type": "whatsapp", "by": "", "templates": {"active": "x"}},
-                {"type": "whatsapp_cp_city"}):
+                {"type": "whatsapp_cp_city"},
+                {"type": "whatsapp", "template": "x", "header_image": "drive.google.com/file/d/1"}):
         assert _create(client, h, uc, agent, ds, rules=rule(bad)).status_code == 400, bad
 
 

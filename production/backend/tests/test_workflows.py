@@ -658,7 +658,7 @@ def test_rules_whatsapp_sent_after_db_writes(conn, monkeypatch):
     call, camp, lead, uc, ds = _rules_setup(conn, tag="qualified", rules=WHATSAPP_RULE)
     sent = []
 
-    def send(phone, template, body_values, language_code="en"):
+    def send(phone, template, body_values, language_code="en", header_values=None):
         other = db.get_conn()  # what another connection sees at send time
         try:
             with other.cursor() as cur:
@@ -687,7 +687,7 @@ def _cp_setup(conn, monkeypatch, city, rules=CP_RULE, fail=None):
     conn.commit()
     sent = []
 
-    def send(phone, template, body_values, language_code="en"):
+    def send(phone, template, body_values, language_code="en", header_values=None):
         if fail:
             raise RuntimeError(fail)
         sent.append((phone, template, body_values, language_code))
@@ -746,6 +746,20 @@ def test_whatsapp_by_field_missing_value_not_sent(conn, monkeypatch):
 
     assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:error:no template for crm_rm ''"]
     assert sent == []
+
+
+def test_whatsapp_sends_the_header_image(conn, monkeypatch):
+    # Interakt API: a template with a media header needs the media URL in headerValues on every send (the template's
+    # own image is only the dashboard's fallback). Prod 2 Dec 2026: "Media Url is missing for header's image".
+    rules = [{"when": {"tags": ["qualified"]},
+              "actions": [{"type": "whatsapp", "by": "city", "templates": CITY_TEMPLATES, "header_image": "https://x/p.png"}]}]
+    call, camp, lead, sent = _cp_setup(conn, monkeypatch, "Noida", rules=rules)
+    headers = []
+    monkeypatch.setattr(whatsapp, "send_template",
+                        lambda phone, tpl, body, lang="en", header_values=None: headers.append((tpl, header_values)) or "{}")
+
+    assert apply_result_rules(conn, call, camp, lead, now=NOW) == ["whatsapp:partner_power_sale__noida"]
+    assert headers == [("partner_power_sale__noida", ["https://x/p.png"])]
 
 
 def test_whatsapp_once_per_phone_and_template(conn, monkeypatch):
@@ -857,6 +871,10 @@ def test_send_template_payload(monkeypatch):
                           "type": "Template",
                           "template": {"name": "seller_followup", "languageCode": "en", "bodyValues": ["Asha", "DLF"]}}
     assert kw["timeout"] > 0
+    posts.clear()
+    whatsapp.send_template("+919810043058", "promo", [], header_values=["https://x/p.png"])
+    assert posts[0][1]["json"]["template"] == {"name": "promo", "languageCode": "en", "bodyValues": [],
+                                               "headerValues": ["https://x/p.png"]}
 
 
 def test_send_template_errors(monkeypatch):

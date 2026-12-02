@@ -19,8 +19,11 @@ def whatsapp_enabled() -> bool:
     return bool(config.INTERAKT_API_KEY)
 
 
-def send_template(phone_e164: str, template: str, body_values: list[str], language_code: str = "en") -> str:
-    """Send one approved template message. Raises when unconfigured or on a non-2xx response."""
+def send_template(phone_e164: str, template: str, body_values: list[str], language_code: str = "en",
+                  header_values: list[str] | None = None) -> str:
+    """Send one approved template message. Raises when unconfigured or on a non-2xx response. `header_values`: a media
+    header's file URL (Interakt API: required on every send of a template with an image / video / document header;
+    the template's own image is only the dashboard's fallback), or a text header's variables."""
     if not whatsapp_enabled():
         raise RuntimeError("WhatsApp not configured (INTERAKT_API_KEY)")
     digits = re.sub(r"\D", "", phone_e164)
@@ -31,6 +34,8 @@ def send_template(phone_e164: str, template: str, body_values: list[str], langua
         "type": "Template",
         "template": {"name": template, "languageCode": language_code, "bodyValues": list(body_values)},
     }
+    if header_values:
+        body["template"]["headerValues"] = list(header_values)
     if config.INTERAKT_FROM:
         body["from"] = config.INTERAKT_FROM
     res = requests.post(URL, json=body, headers={"Authorization": f"Basic {config.INTERAKT_API_KEY}"},

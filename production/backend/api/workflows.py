@@ -91,7 +91,11 @@ def _check_rules(rules) -> list:
 
 
 def _check_whatsapp(a: dict) -> None:
-    """Same for all: {"template"}. Categorize: {"by": <dataset field>, "templates": {value: template, ...}}."""
+    """Same for all: {"template"}. Categorize: {"by": <dataset field>, "templates": {value: template, ...}}. Either may
+    carry "header_image": the URL of the templates' header image (Interakt requires it for an image header)."""
+    img = a.get("header_image")
+    if img is not None and not (isinstance(img, str) and img.startswith("https://")):
+        raise bad_request("header_image must be an https:// link to the image file")
     if "by" in a:
         if not (isinstance(a["by"], str) and a["by"].strip()):
             raise bad_request("categorize needs a field")

@@ -476,7 +476,8 @@ def _send_whatsapp(conn, call: dict, lead: dict | None, action: dict) -> str:
     if not whatsapp.claim_send(conn, call["phone"], template, call["id"]):
         return f"whatsapp:skipped:already_sent:{template}"
     try:
-        whatsapp.send_template(call["phone"], template, [], "en")
+        whatsapp.send_template(call["phone"], template, [], "en",
+                               header_values=[action["header_image"]] if action.get("header_image") else None)
     except Exception as e:
         msg = f"whatsapp:error:{str(e)[:300]}"  # Interakt says what is wrong after a long preamble
         try:
