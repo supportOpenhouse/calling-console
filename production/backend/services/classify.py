@@ -235,7 +235,10 @@ def classify_execution(e: dict) -> dict:
             outcome = "NOT_PICKED"  # hung up on the opener
 
     recipient = (e.get("context_details") or {}).get("recipient_data") or {}
-    started = _parse_utc(e.get("created_at"))
+    # When dialling began (Bolna initiated_at, UTC without a suffix). created_at is when the batch was uploaded --
+    # the same for every contact of a batch, up to hours earlier -- so only a call never dialled (queued, stopped,
+    # balance-low: no initiated_at) is dated by it.
+    started = _parse_utc(e.get("initiated_at")) or _parse_utc(e.get("created_at"))
     return {
         "outcome": outcome,
         "hangup_code": code,

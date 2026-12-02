@@ -129,3 +129,14 @@ def test_a_call_that_never_rang_has_no_result():
     assert _tr("canceled_via_api", status="stopped") == "UNKNOWN"  # its batch was stopped before it dialled
     assert _tr("canceled_via_api", status="canceled") == "UNKNOWN"
     assert _tr("insufficient_balance", status="balance-low") == "BALANCE_LOW"
+
+
+def test_started_at_is_when_dialling_began():
+    # Bolna created_at = when the batch was uploaded (every contact the same); initiated_at = when dialling actually
+    # started (prod 2 Dec 2026: median 43 min, up to 3.4 h later). Both come as UTC, initiated_at without a suffix.
+    from datetime import datetime, timezone
+    e = bolna_execution(created_at="2026-12-02T06:38:16.621269+00:00", initiated_at="2026-12-02T06:56:03.678347")
+    assert classify_execution(e)["started_at"] == datetime(2026, 12, 2, 6, 56, 3, 678347, tzinfo=timezone.utc)
+    # never dialled (queued / stopped / balance-low): no initiated_at, the record's own time
+    q = bolna_execution(created_at="2026-12-02T06:38:16.621269+00:00", status="stopped", initiated_at=None)
+    assert classify_execution(q)["started_at"] == datetime(2026, 12, 2, 6, 38, 16, 621269, tzinfo=timezone.utc)

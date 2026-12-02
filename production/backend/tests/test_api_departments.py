@@ -42,14 +42,14 @@ def test_dashboard_counts(client, conn):
     uc = make_use_case(conn)
     cs = make_campaign(conn, agent=a_s, vertical="SUPPLY", use_case_id=uc["id"])
     cd = make_campaign(conn, agent=a_d, vertical="DEMAND")
-    make_call(conn, phone="+919000000001", outcome="CONNECTED", started_at=_ago(hours=2), campaign=cs, tag="qualified")
-    make_call(conn, phone="+919000000002", outcome="CONNECTED", started_at=_ago(hours=3), campaign=cs, tag="booked")
-    make_call(conn, phone="+919000000003", outcome="NOT_PICKED", started_at=_ago(hours=4), campaign=cs)
-    make_call(conn, phone="+919000000004", outcome="CONNECTED", started_at=_ago(hours=2), campaign=cd)
+    make_call(conn, phone="+919000000001", outcome="CONNECTED", started_at=_ago(minutes=2), campaign=cs, tag="qualified")
+    make_call(conn, phone="+919000000002", outcome="CONNECTED", started_at=_ago(minutes=3), campaign=cs, tag="booked")
+    make_call(conn, phone="+919000000003", outcome="NOT_PICKED", started_at=_ago(minutes=4), campaign=cs)
+    make_call(conn, phone="+919000000004", outcome="CONNECTED", started_at=_ago(minutes=2), campaign=cd)
     make_call(conn, phone="+919000000005", outcome="CONNECTED", started_at=_ago(days=3), campaign=cs)
     # never went out: not dialled, in no count (stats, funnel, agents)
     for i, st in enumerate(("queued", "stopped", "balance-low", "Scheduled")):
-        make_call(conn, phone=f"+91900000010{i}", outcome="UNKNOWN", status=st, started_at=_ago(hours=1), campaign=cs)
+        make_call(conn, phone=f"+91900000010{i}", outcome="UNKNOWN", status=st, started_at=_ago(minutes=1), campaign=cs)
     conn.commit()
     r = client.get("/api/departments/supply/dashboard?days=1", headers=auth_headers(user))
     assert r.status_code == 200
@@ -161,3 +161,29 @@ def test_dashboard_lists_campaigns_paused_for_low_balance(client, conn):
     conn.commit()
     j = client.get("/api/departments/supply/dashboard?days=1", headers=auth_headers(user)).get_json()
     assert [c["id"] for c in j["balance_paused"]] == [low["id"]]
+
+
+def test_dashboard_ranges_are_ist_calendar_days(client, conn, monkeypatch):
+    # "Today" = since IST midnight (it was the last 24 hours), 7d / 30d = that many IST days including today -- the
+    # same start the dashboard's links put in the calls page's IST `from` date.
+    from ..api import departments
+    from ..services.ist import IST
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=IST)
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now if tz is None else now.astimezone(tz)
+
+    monkeypatch.setattr(departments, "datetime", Frozen)
+    user = make_user(conn, role="MANAGER", vertical="SUPPLY")
+    camp = make_campaign(conn, agent=make_agent(conn, vertical="SUPPLY"), vertical="SUPPLY")
+    for i, at in enumerate((datetime(2026, 12, 2, 0, 5, tzinfo=IST),     # today, just after midnight
+                            datetime(2026, 12, 1, 23, 55, tzinfo=IST),   # yesterday, inside the last 24 h
+                            datetime(2026, 11, 26, 0, 5, tzinfo=IST),    # 6 days ago: in "7d"
+                            datetime(2026, 11, 25, 23, 55, tzinfo=IST))):  # 7 days ago: out
+        make_call(conn, phone=f"+91900000020{i}", outcome="NOT_PICKED", started_at=at, campaign=camp)
+    conn.commit()
+    dialed = lambda d: client.get(f"/api/departments/supply/dashboard?days={d}",
+                                  headers=auth_headers(user)).get_json()["stats"]["dialed"]
+    assert (dialed(1), dialed(7)) == (1, 3)

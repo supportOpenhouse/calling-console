@@ -1,6 +1,8 @@
 """Department settings and the per-department dashboard."""
 from __future__ import annotations
 
+from datetime import datetime, time, timedelta, timezone
+
 from flask import Blueprint, g, jsonify, request
 
 from ..db import get_conn
@@ -9,7 +11,7 @@ from ..services.audit import audit
 from ..services.classify import dialled_sql
 from ..services.di_push import SELL_TAGS
 from ..services.errors import bad_request, not_found
-from ..services.ist import validate_window
+from ..services.ist import IST, validate_window
 from ..services.scheduler import dept_config, replan_department
 from ..services.settings_store import get_setting
 from .auth import require_auth
@@ -97,7 +99,11 @@ def dashboard(slug):
             ucf, ucp = " AND (c.campaign_id IS NULL OR ca.use_case_id = ANY(%s))", [restriction]
         else:
             ucf, ucp = "", []
-        since = "now() - make_interval(days => %s)"
+        # IST calendar days: "Today" since IST midnight, 7d / 30d that many days including today (the dashboard's
+        # links put this same date in the calls page's IST `from`)
+        start = datetime.combine(datetime.now(timezone.utc).astimezone(IST).date() - timedelta(days=days - 1),
+                                 time(0), IST)
+        since = "%s"
         # The department's dialled calls in range: its campaigns' calls, and previous calls by its agents (calls.py
         # _FROM). Executions that never went out (classify.is_dialled: queued, stopped, balance-low, refused...) are
         # left out.
@@ -105,7 +111,7 @@ def dashboard(slug):
         calls_from = ("FROM call c LEFT JOIN campaign ca ON ca.id = c.campaign_id LEFT JOIN agent ag ON ag.id = c.agent_id "
                       f"WHERE c.started_at >= {since} AND {dialled} AND (ca.vertical = %s OR (c.campaign_id IS NULL "
                       "AND ag.vertical IN (%s, 'BOTH')))" + ucf)
-        calls_p = [days, *dialled_p, dept, dept] + ucp
+        calls_p = [start, *dialled_p, dept, dept] + ucp
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT * FROM use_case WHERE department = %s" + (" AND id = ANY(%s)" if restriction is not None else "")
@@ -135,11 +141,11 @@ def dashboard(slug):
                     "count(*) FILTER (WHERE lower(coalesce(c.tag,'')) = ANY(%s)) AS soft "
                     f"FROM call c JOIN campaign ca ON ca.id = c.campaign_id "
                     f"WHERE c.started_at >= {since} AND {dialled} AND ca.use_case_id = %s",
-                    [good, soft, days, *dialled_p, u_c["id"]])
+                    [good, soft, start, *dialled_p, u_c["id"]])
                 c = cur.fetchone()
                 cur.execute(
                     f"SELECT count(*) AS n FROM lead l JOIN campaign ca ON ca.id = l.campaign_id "
-                    f"WHERE ca.use_case_id = %s AND ca.created_at >= {since}", [u_c["id"], days])
+                    f"WHERE ca.use_case_id = %s AND ca.created_at >= {since}", [u_c["id"], start])
                 leads = cur.fetchone()["n"]
                 funnel.append({"use_case_id": u_c["id"], "name": u_c["name"], "color": u_c["color"], "leads": leads,
                                "dialed": c["dialed"], "connected": c["connected"], "good": c["good"], "soft": c["soft"]})

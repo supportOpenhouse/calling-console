@@ -7,7 +7,7 @@ import { PageHead, PageState, Card, Stat, Bars, Table, Skel } from '../component
 const RANGES = [[1, 'Today'], [7, '7d'], [30, '30d']];
 const inr = (n) => Number(n).toLocaleString('en-IN');
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-// IST calendar date `days` ago, for the calls page's `from` filter.
+// IST calendar date `days` ago, for the calls page's `from` filter (the range's first day: today - (days - 1)).
 const istDate = (days) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - days * 86400000));
 
 export default function Dashboard() {
@@ -59,7 +59,7 @@ function DashboardFor({ dept }) {
   const cost = Number(s?.cost);
   const val = (f) => (s ? f() : undefined);
   const body = (ready, f) => (ready ? f() : <Skel w="100%" h={14} />);
-  const from = istDate(days);
+  const from = istDate(days - 1);
   const callsLink = (k, v) => `${base}/calls?${new URLSearchParams({ [k]: v, from })}`;
 
   return (
