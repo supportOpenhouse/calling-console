@@ -18,7 +18,8 @@ export default function Agents() {
     setBusy(true);
     try {
       const r = await api.post('/api/agents/refresh', undefined, { silent: true });
-      toast(`${r.count} agents synced`, 'success');
+      const n = await api.post('/api/numbers/refresh', undefined, { silent: true });
+      toast(`${r.count} agents and ${n.count} numbers synced`, 'success');
       q.reload();
     } catch (err) {
       toast(err.message, 'error');
