@@ -1702,6 +1702,23 @@ def test_halted_campaign_hands_back_leads_bolna_reported_stopped(conn):
     assert lead_row(conn, talking)["status"] == "QUEUED"
 
 
+def test_halted_campaign_hands_back_a_dialled_lead_whose_redial_was_stopped(conn):
+    # Prod 14 Dec 2026: a real earlier dial (busy) then a window-end stop of the redial -> "stopped" on top; the
+    # every-call rule never matched and 1,433 leads stayed QUEUED.
+    agent, camp, lead = _stopped_with_untouched_lead(conn, "RUNNING")
+    make_call(conn, phone=P(1), started_at=NOW - timedelta(days=2), status="busy", outcome="NOT_PICKED",
+              campaign=camp, lead=lead)
+    make_call(conn, phone=P(1), started_at=NOW - timedelta(minutes=59), status="stopped", outcome="UNKNOWN",
+              campaign=camp, lead=lead)
+    set_col(conn, "lead", lead, next_dial_at=None)
+    set_setting(conn, cursor_key(agent["id"]), NOW.isoformat())
+    conn.commit()
+
+    rollup_campaigns(conn, new_report(), NOW, synced_agents={agent["id"]})
+
+    assert lead_row(conn, lead)["status"] == "NOT_CONNECTED"
+
+
 def test_halted_campaign_keeps_a_lead_whose_call_came_in(conn):
     agent, camp, lead = _stopped_with_untouched_lead(conn, "STOPPED")
     make_call(conn, phone=P(1), started_at=NOW - timedelta(minutes=30), status="in-progress", outcome="UNKNOWN",

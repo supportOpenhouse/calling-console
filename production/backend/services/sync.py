@@ -736,15 +736,17 @@ def close_stale_queued(conn, campaign_id: str, now: datetime) -> int:
         window_stopped = len(cur.fetchall())
         # Bolna reports the contacts a console stop left untouched as "stopped" / "canceled" executions; saving that
         # call cleared the lead's batch stamp, so the rule above no longer sees it (prod 2 Dec 2026: 411 leads stuck
-        # QUEUED). A lead whose every call Bolna ended without dialling is handed back the same way.
+        # QUEUED). A lead whose LATEST call Bolna ended without dialling is handed back the same way -- latest, not
+        # every: a redial stopped at window end leaves "stopped" on top of a real earlier dial (prod 14 Dec 2026:
+        # 1,433 leads stuck QUEUED behind such calls). Same ordering as the stuck-lead report in _rollup_campaign.
         cur.execute(
             "UPDATE lead l SET status = 'NOT_CONNECTED', last_outcome = NULL, next_dial_at = NULL "
             "WHERE l.campaign_id = %s AND l.status = 'QUEUED' "
             f"AND EXISTS (SELECT 1 FROM batch b WHERE b.campaign_id = l.campaign_id AND b.status = 'stopped' "
             f"            AND b.stats ? '{CONSOLE_STOP}') "
-            "AND EXISTS (SELECT 1 FROM call k WHERE k.lead_id = l.id) "
-            "AND NOT EXISTS (SELECT 1 FROM call k WHERE k.lead_id = l.id "
-            "                AND lower(k.status) <> ALL(ARRAY['stopped', 'canceled', 'cancelled'])) "
+            "AND (SELECT lower(k.status) FROM call k WHERE k.lead_id = l.id "
+            "     ORDER BY k.started_at DESC NULLS FIRST, k.id DESC LIMIT 1) "
+            "    = ANY(ARRAY['stopped', 'canceled', 'cancelled']) "
             "RETURNING l.id", (campaign_id,))
         window_stopped += len(cur.fetchall())
         cur.execute(
